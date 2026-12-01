@@ -224,6 +224,13 @@ class MainActivity : Activity() {
             }
         }
 
+        card("☕ 支持開發・回報問題") {
+            text("本 App 永久免費、不鎖功能。大部分改進來自網友回報；覺得好用的話，歡迎請開發者喝杯咖啡，讓工具繼續更新。", color = sub)
+            button("☕ 支持開發（贊助）", primary = true) { openUrl("https://steve19860004.github.io/timeline-macrodroid-guide/support.html?app=lineai") }
+            button("🐞 回報 bug") { openUrl("https://github.com/steve19860004/line-ai-reply/issues/new?template=bug.yml") }
+            button("💡 提功能建議") { openUrl("https://github.com/steve19860004/line-ai-reply/issues/new?template=feature.yml") }
+        }
+
         hint("提醒：LINE 要開通知且開「顯示訊息內容」，否則讀不到內文。對個人帳號自動代回可能違反 LINE 條款，請自行評估。")
     }
 
@@ -305,6 +312,10 @@ class MainActivity : Activity() {
         addView(rowL)
     }
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
+    private fun openUrl(url: String) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+            .onFailure { toast("找不到瀏覽器") }
+    }
     private fun showText(t: String, b: String) =
         android.app.AlertDialog.Builder(this).setTitle(t).setMessage(b).setPositiveButton("好", null).show()
 
