@@ -42,6 +42,26 @@ object Prefs {
         get() = sp.getString("persona", DEFAULT_PERSONA)!!
         set(v) = sp.edit().putString("persona", v).apply()
 
+    // 本機 AI（Gemma 4）
+    // "cloud" 只用雲端｜"cloud_local" 雲端優先、失敗改本機｜"local_cloud" 本機優先、失敗改雲端｜"local" 只用本機
+    var aiMode: String
+        get() = sp.getString("ai_mode", "cloud_local")!!
+        set(v) = sp.edit().putString("ai_mode", v).apply()
+    var localModelUrl: String
+        get() = sp.getString("local_url", "")!!.ifBlank { LocalLlm.DEFAULT_URL }
+        set(v) = sp.edit().putString("local_url", v).apply()
+    var localDlId: Long
+        get() = sp.getLong("local_dl_id", 0L)
+        set(v) = sp.edit().putLong("local_dl_id", v).apply()
+
+    // 智慧過濾：不用回的訊息不送雲端 AI（省額度）
+    var triageEnabled: Boolean
+        get() = sp.getBoolean("triage_enabled", true)
+        set(v) = sp.edit().putBoolean("triage_enabled", v).apply()
+    var triageLocal: Boolean  // 有本機模型時，用它判斷要不要回
+        get() = sp.getBoolean("triage_local", true)
+        set(v) = sp.edit().putBoolean("triage_local", v).apply()
+
     // 範圍與防洗版
     var replyGroups: Boolean
         get() = sp.getBoolean("reply_groups", false)
@@ -147,6 +167,8 @@ object Prefs {
         put("awayEnabled", awayEnabled); put("awayText", awayText)
         put("urgentEnabled", urgentEnabled); put("urgentKeywords", urgentKeywords)
         put("blacklist", JSONArray(blacklist.toList())); put("useContext", useContext)
+        put("aiMode", aiMode); put("localUrl", sp.getString("local_url", ""))
+        put("triageEnabled", triageEnabled); put("triageLocal", triageLocal)
     }.toString(2)
 
     /** 從匯出的 JSON 還原設定；成功回 true。 */
@@ -180,6 +202,10 @@ object Prefs {
         if (o.has("urgentKeywords")) urgentKeywords = o.getString("urgentKeywords")
         if (o.has("blacklist")) { val a = o.getJSONArray("blacklist"); blacklist = (0 until a.length()).map { a.getString(it) }.toSet() }
         if (o.has("useContext")) useContext = o.getBoolean("useContext")
+        if (o.has("aiMode")) aiMode = o.getString("aiMode")
+        if (o.has("localUrl")) localModelUrl = o.getString("localUrl")
+        if (o.has("triageEnabled")) triageEnabled = o.getBoolean("triageEnabled")
+        if (o.has("triageLocal")) triageLocal = o.getBoolean("triageLocal")
         true
     } catch (_: Exception) { false }
 

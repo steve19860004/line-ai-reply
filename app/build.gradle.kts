@@ -9,8 +9,8 @@ android {
         applicationId = "tw.local.lineai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
     }
     signingConfigs {
         create("release") {
@@ -32,7 +32,11 @@ android {
         }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-    kotlinOptions { jvmTarget = "17" }
     lint { abortOnError = false; checkReleaseBuilds = false }
 }
-dependencies {}
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
+dependencies {
+    // 本機 AI：LiteRT-LM（跑 Gemma 4 E2B）
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.1")
+}

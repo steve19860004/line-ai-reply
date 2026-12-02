@@ -71,9 +71,58 @@ class MainActivity : Activity() {
                 toast("測試中…")
                 App.bg {
                     val r = Ai.reply("在嗎？晚上有空嗎", "測試好友")
-                    App.ui { showText("測試結果", r.getOrElse { "失敗：${it.message}" }.ifBlank { "(AI 回空字串＝不回)" }) }
+                    App.ui { showText("測試結果（${Ai.lastEngine}）", r.getOrElse { "失敗：${it.message}" }.ifBlank { "(AI 回空字串＝不回)" }) }
                 }
             }
+        }
+
+        // 2b. 本機 AI
+        card("②-2 本機 AI（Gemma 4・離線、不吃額度）") {
+            text("模型下載到手機後，不用網路、不用金鑰也能回；雲端額度用完（429）時也能自動接手。", color = sub)
+            val ready = tw.local.lineai.core.LocalLlm.isReady(this@MainActivity)
+            val dling = tw.local.lineai.core.LocalLlm.isDownloading(this@MainActivity)
+            text("狀態：" + tw.local.lineai.core.LocalLlm.statusText(this@MainActivity),
+                color = if (ready) sub else if (dling) sub else bad)
+            val ram = tw.local.lineai.core.LocalLlm.totalRamGb(this@MainActivity)
+            if (ram < 5.5) text("⚠️ 這支手機記憶體約 ${"%.1f".format(ram)} GB，建議 6 GB 以上，可能跑不動或很慢。", color = bad)
+            when {
+                dling -> {
+                    button("重新整理進度") { build() }
+                    button("取消下載") { tw.local.lineai.core.LocalLlm.cancelDownload(this@MainActivity); toast("已取消"); build() }
+                }
+                ready -> {
+                    button("測試本機模型（擬一句回覆）") {
+                        toast("本機模型載入中，第一次約 10～30 秒…")
+                        App.bg {
+                            val t0 = System.currentTimeMillis()
+                            val r = runCatching {
+                                tw.local.lineai.core.LocalLlm.generate(this@MainActivity,
+                                    Prefs.persona + "\n一律使用繁體中文，只輸出要傳給對方的那句話。", "在嗎？冷氣不冷可以來看嗎", 200)
+                            }
+                            val sec = (System.currentTimeMillis() - t0) / 1000.0
+                            App.ui { showText("本機測試（${"%.1f".format(sec)} 秒・${tw.local.lineai.core.LocalLlm.backendName}）",
+                                r.getOrElse { "失敗：${it.message}" }.ifBlank { "(回空字串＝不回)" }); build() }
+                        }
+                    }
+                    button("刪除本機模型（釋放約 2.6 GB）") {
+                        android.app.AlertDialog.Builder(this@MainActivity).setTitle("刪除本機模型？")
+                            .setMessage("刪除後要用本機 AI 得重新下載。")
+                            .setPositiveButton("刪除") { _, _ -> tw.local.lineai.core.LocalLlm.delete(this@MainActivity); toast("已刪除"); build() }
+                            .setNegativeButton("取消", null).show()
+                    }
+                }
+                else -> button("下載本機模型（約 2.6 GB）", primary = true) { askDownload() }
+            }
+            text("回覆來源", bold = true)
+            rowButtons(listOf("只用雲端" to "cloud", "雲端優先（推薦）" to "cloud_local"), Prefs.aiMode) { Prefs.aiMode = it; build() }
+            rowButtons(listOf("本機優先" to "local_cloud", "只用本機" to "local"), Prefs.aiMode) { Prefs.aiMode = it; build() }
+            text(when (Prefs.aiMode) {
+                "cloud" -> "只用雲端 AI（原本的方式）。"
+                "local_cloud" -> "先用本機模型回，失敗才用雲端：最省額度，回得比雲端慢一點、口氣稍弱。"
+                "local" -> "只用本機模型：完全不連 AI 伺服器、不用金鑰。"
+                else -> "平常用雲端（品質最好），額度用完或斷線時自動改用本機；沒下載模型就跟原本一樣。"
+            }, color = sub)
+            field("模型下載網址（進階，下載失敗時可換鏡像）", Prefs.localModelUrl) { Prefs.localModelUrl = it.trim() }
         }
 
         // 3. 回覆模式與範圍
@@ -89,6 +138,11 @@ class MainActivity : Activity() {
                     if (tw.local.lineai.core.Overlay.canShow(this@MainActivity)) tw.local.lineai.core.Overlay.showTest(this@MainActivity)
                     else toast("懸浮窗權限未開")
                 }
+            }
+            switch("智慧過濾（客套話、純表情不送 AI，省額度）", Prefs.triageEnabled) { Prefs.triageEnabled = it; build() }
+            if (Prefs.triageEnabled) {
+                switch("用本機模型先判斷要不要回（需先下載本機模型）", Prefs.triageLocal) { Prefs.triageLocal = it }
+                text("例如「好」「謝謝」「收到」、純貼圖表情、廣告會直接略過；有急件關鍵字或關鍵字規則的一律照常處理。拿不準時一律會回。", color = sub)
             }
             switch("也自動回群組", Prefs.replyGroups) { Prefs.replyGroups = it }
             switch("只回白名單聯絡人", Prefs.onlyWhitelist) { Prefs.onlyWhitelist = it }
@@ -318,6 +372,21 @@ class MainActivity : Activity() {
     }
     private fun showText(t: String, b: String) =
         android.app.AlertDialog.Builder(this).setTitle(t).setMessage(b).setPositiveButton("好", null).show()
+
+    // 下載本機模型：選 Wi-Fi 或允許行動網路
+    private fun askDownload() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("下載本機模型（約 2.6 GB）")
+            .setMessage("會交給系統下載管理員，通知列看得到進度，斷線會自動續傳。檔案很大，建議用 Wi-Fi。")
+            .setPositiveButton("只用 Wi-Fi 下載") { _, _ -> startDl(true) }
+            .setNeutralButton("允許行動網路") { _, _ -> startDl(false) }
+            .setNegativeButton("取消", null).show()
+    }
+    private fun startDl(wifiOnly: Boolean) {
+        tw.local.lineai.core.LocalLlm.startDownload(this, wifiOnly)
+            .onSuccess { toast("開始下載，可回來按「重新整理進度」"); build() }
+            .onFailure { toast("無法開始下載：${it.message}") }
+    }
 
     // 選內建人設範例
     private fun pickPersonaTemplate() {

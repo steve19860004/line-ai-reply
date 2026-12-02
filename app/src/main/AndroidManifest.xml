@@ -23,6 +23,10 @@
             </intent-filter>
         </activity>
 
+        <!-- 本機 AI 用 GPU 加速時需要（沒有也能改用 CPU） -->
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+
         <receiver android:name=".core.ReplyReceiver" android:exported="false" />
 
         <service

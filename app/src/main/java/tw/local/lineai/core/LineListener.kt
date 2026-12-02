@@ -46,7 +46,8 @@ class LineListener : NotificationListenerService() {
         if (isGroup && !Prefs.replyGroups) { log("「$title」是群組，略過"); return }
 
         // 急件關鍵字提醒：不受白名單限制，出現即通知本人（避免急單被埋沒）
-        if (Prefs.urgentEnabled && matchUrgent(text)) postUrgent(this, title, text, n.contentIntent)
+        val urgentHit = Prefs.urgentEnabled && matchUrgent(text)
+        if (urgentHit) postUrgent(this, title, text, n.contentIntent)
 
         // 白名單：模糊比對（名稱有包含即可，不分大小寫）
         if (Prefs.onlyWhitelist && Prefs.whitelist.none { title.contains(it, true) }) {
@@ -95,7 +96,15 @@ class LineListener : NotificationListenerService() {
                     if (kw != null && Prefs.keywordSkipAi) {
                         log("關鍵字命中 →「$kw」"); kw
                     } else {
-                        val ai = Ai.reply(text, title, buildHistory(this, title)).getOrElse { log("AI 失敗：${it.message}"); return@bg }
+                        // 智慧過濾：先在手機上判斷要不要回，不用回的就不送 AI（省額度）
+                        val v = Triage.judge(this, text, urgentHit)
+                        if (v.by.isNotEmpty() && v.label.isNotEmpty())
+                            log("「$title」分類：${v.label}（${v.by}）")
+                        if (v.skip) {
+                            if (kw != null) { log("過濾判斷不用回，但有關鍵字 →「$kw」") }
+                            else { log("「$title」判斷不需回覆，略過（未送 AI）"); return@bg }
+                        }
+                        val ai = if (v.skip && kw != null) kw else Ai.reply(text, title, buildHistory(this, title)).getOrElse { log("AI 失敗：${it.message}"); return@bg }
                         if (ai.isBlank()) {
                             if (kw != null) kw else { log("「$title」AI 判斷不回(空回覆)"); return@bg }
                         } else ai

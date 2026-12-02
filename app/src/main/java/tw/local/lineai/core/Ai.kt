@@ -2,26 +2,72 @@ package tw.local.lineai.core
 
 import org.json.JSONArray
 import org.json.JSONObject
+import tw.local.lineai.App
 import java.net.HttpURLConnection
 import java.net.URL
 
 /** 呼叫雲端 LLM 產生回覆。支援 Gemini 與 OpenAI 相容端點。 */
 object Ai {
 
-    /** 回傳 AI 回覆文字；失敗回 Result.failure。空字串代表「不回」。history 為前後文（可空）。 */
-    fun reply(incoming: String, sender: String, history: String = ""): Result<String> = runCatching {
-        val key = Prefs.apiKey
-        require(key.isNotBlank()) { "尚未設定 API 金鑰" }
+    /** 最近一次是誰回的（雲端／本機），給除錯紀錄看。 */
+    @Volatile var lastEngine = ""; private set
+
+    /**
+     * 回傳 AI 回覆文字；失敗回 Result.failure。空字串代表「不回」。history 為前後文（可空）。
+     * 依 Prefs.aiMode 決定用雲端、本機，或其中一個失敗時自動換另一個。
+     */
+    fun reply(incoming: String, sender: String, history: String = ""): Result<String> {
         val sys = Prefs.persona + "\n（對方暱稱：$sender）"
         val user = if (history.isNotBlank())
             "（先前的對話記錄，供你了解前後文）\n$history\n\n（對方現在說）$incoming"
         else incoming
-        val text = when (Prefs.provider) {
-            "openai" -> callOpenAi(sys, user, key)
-            else -> callGemini(sys, user, key)
+        val ctx = App.app
+        val localReady = LocalLlm.isReady(ctx)
+
+        fun cloud(): Result<String> = runCatching {
+            val key = Prefs.apiKey
+            require(key.isNotBlank()) { "尚未設定 API 金鑰" }
+            val t = when (Prefs.provider) {
+                "openai" -> callOpenAi(sys, user, key)
+                else -> callGemini(sys, user, key)
+            }
+            lastEngine = "雲端"
+            clean(t)
         }
-        text.trim()
+        fun local(): Result<String> = runCatching {
+            require(localReady) { "本機模型尚未下載" }
+            val t = LocalLlm.generate(ctx, sys + LOCAL_HINT, user, 200)
+            lastEngine = "本機"
+            clean(t)
+        }
+
+        val r = when (Prefs.aiMode) {
+            "local" -> local()
+            "cloud" -> cloud()
+            "local_cloud" -> local().let { l ->
+                if (l.isSuccess) l else {
+                    LineListener.log("本機失敗（${l.exceptionOrNull()?.message}），改用雲端")
+                    cloud()
+                }
+            }
+            else -> cloud().let { c ->  // cloud_local：雲端優先，失敗（例如 429 額度用完）改本機
+                if (c.isSuccess || !localReady) c else {
+                    LineListener.log("雲端失敗（${c.exceptionOrNull()?.message?.take(60)}），改用本機")
+                    local()
+                }
+            }
+        }
+        r.onSuccess { if (it.isNotBlank()) LineListener.log("（由${lastEngine} AI 產生）") }
+        return r
     }
+
+    /** 小模型偶爾會把「空字串」寫成文字或加引號，統一清乾淨。 */
+    private fun clean(s: String): String {
+        val t = s.trim().removeSurrounding("「", "」").removeSurrounding("\"").trim()
+        return if (t in EMPTY_WORDS) "" else t
+    }
+    private val EMPTY_WORDS = setOf("", "空字串", "（空字串）", "(空字串)", "空", "（空）", "\"\"", "''", "「」", "無")
+    private const val LOCAL_HINT = "\n一律使用繁體中文。只輸出要傳給對方的那一句話本身，不要解釋、不要加引號。若不該回覆就什麼都不要輸出。"
 
     /** 用 AI 把一段描述改寫成完整的「人設／語氣指示」。 */
     fun makePersona(desc: String): Result<String> = runCatching {
@@ -53,7 +99,8 @@ object Ai {
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val resp = stream?.bufferedReader()?.use { it.readText() } ?: ""
             if (code in 200..299) return resp
-            last = "HTTP $code：${resp.take(300)}"
+            last = if (code == 429) "免費額度暫時用完（HTTP 429），稍後再試或改用本機模型"
+                   else "HTTP $code：${resp.take(300)}"
             if (code in RETRY && attempt < 2) { try { Thread.sleep(1500L * (attempt + 1)) } catch (_: Exception) {}; continue }
             error(last)
         }
