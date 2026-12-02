@@ -9,8 +9,8 @@ android {
         applicationId = "tw.local.lineai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.3.0"
+        versionCode = 9
+        versionName = "1.4.0"
     }
     signingConfigs {
         create("release") {
@@ -39,4 +39,7 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 dependencies {
     // 本機 AI：LiteRT-LM（跑 Gemma 4 E2B）
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.1")
+    // Shizuku 加強模式（選用）
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
 }

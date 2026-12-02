@@ -67,6 +67,11 @@ object Prefs {
         get() = sp.getBoolean("a11y_fallback", true)
         set(v) = sp.edit().putBoolean("a11y_fallback", v).apply()
 
+    // Shizuku 加強模式：備援時喚醒／解滑動鎖、自動重開無障礙
+    var shizukuBoost: Boolean
+        get() = sp.getBoolean("shizuku_boost", true)
+        set(v) = sp.edit().putBoolean("shizuku_boost", v).apply()
+
     // 範圍與防洗版
     var replyGroups: Boolean
         get() = sp.getBoolean("reply_groups", false)
@@ -173,7 +178,7 @@ object Prefs {
         put("urgentEnabled", urgentEnabled); put("urgentKeywords", urgentKeywords)
         put("blacklist", JSONArray(blacklist.toList())); put("useContext", useContext)
         put("aiMode", aiMode); put("localUrl", sp.getString("local_url", ""))
-        put("triageEnabled", triageEnabled); put("triageLocal", triageLocal); put("a11yFallback", a11yFallback)
+        put("triageEnabled", triageEnabled); put("triageLocal", triageLocal); put("a11yFallback", a11yFallback); put("shizukuBoost", shizukuBoost)
     }.toString(2)
 
     /** 從匯出的 JSON 還原設定；成功回 true。 */
@@ -212,6 +217,7 @@ object Prefs {
         if (o.has("triageEnabled")) triageEnabled = o.getBoolean("triageEnabled")
         if (o.has("triageLocal")) triageLocal = o.getBoolean("triageLocal")
         if (o.has("a11yFallback")) a11yFallback = o.getBoolean("a11yFallback")
+        if (o.has("shizukuBoost")) shizukuBoost = o.getBoolean("shizukuBoost")
         true
     } catch (_: Exception) { false }
 

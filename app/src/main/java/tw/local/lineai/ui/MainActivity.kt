@@ -154,6 +154,21 @@ class MainActivity : Activity() {
                 }
                 text("※ 開關是灰色按不了：到「設定 → 應用 → LINE AI 回覆」右上角 ⋮ →「允許受限制的設定」，再回來開。\n※ 螢幕要亮著、沒鎖才送得出去；鎖屏時會改跳通知請你手動送。\n※ 只會在畫面上看到同名對話才送，避免送錯人。vivo／小米請開本 App「自啟動」，避免無障礙被系統關掉。", color = sub)
             }
+            if (Prefs.a11yFallback) {
+                switch("Shizuku 加強模式（螢幕關著也能補送、無障礙被關自動打開）", Prefs.shizukuBoost) { Prefs.shizukuBoost = it; build() }
+                if (Prefs.shizukuBoost) {
+                    val ok = tw.local.lineai.core.Shz.ready()
+                    text("Shizuku：" + tw.local.lineai.core.Shz.status(this@MainActivity), color = if (ok) sub else bad)
+                    if (tw.local.lineai.core.Shz.running() && !ok) button("授權 Shizuku 給本 App", primary = true) {
+                        tw.local.lineai.core.Shz.requestPermission(); toast("請在跳出的視窗按「允許」")
+                    }
+                    if (ok && !tw.local.lineai.core.LineA11y.isOn()) button("用 Shizuku 一鍵打開無障礙") {
+                        App.bg { val r = tw.local.lineai.core.Shz.ensureA11y(this@MainActivity)
+                            App.ui { toast(if (r) "已打開無障礙" else "打開失敗，請手動到無障礙設定開"); build() } }
+                    }
+                    text("※ 需要的時候會自動叫醒螢幕、解開「滑動解鎖」，送完再關螢幕。有設密碼／圖形／指紋鎖的手機無法自動解鎖（Android 安全設計），鎖著時會改跳通知請你手動送。\n※ vivo／小米重開機後 Shizuku 要重新啟動一次。", color = sub)
+                }
+            }
             switch("也自動回群組", Prefs.replyGroups) { Prefs.replyGroups = it }
             switch("只回白名單聯絡人", Prefs.onlyWhitelist) { Prefs.onlyWhitelist = it }
             field("白名單（對話名稱，用逗號分隔）", Prefs.whitelist.joinToString("，")) {

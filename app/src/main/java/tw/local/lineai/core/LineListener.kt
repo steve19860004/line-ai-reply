@@ -18,6 +18,7 @@ class LineListener : NotificationListenerService() {
     override fun onListenerConnected() {
         connected = true
         ensureChannel(this)
+        if (Prefs.a11yFallback && Prefs.shizukuBoost) App.bg { Shz.ensureA11y(this) }
         log("通知監聽已連線")
     }
     override fun onListenerDisconnected() { connected = false }
@@ -153,7 +154,7 @@ class LineListener : NotificationListenerService() {
             val windowOk = inAutoWindow()
             val alreadyOnce = Prefs.replyOnce && Prefs.repliedContacts.any { title.equals(it, true) }
             val dayOk = dayCountOk(title)  // 每日每人上限
-            val a11yReady = Prefs.a11yFallback && LineA11y.isOn()
+            val a11yReady = Prefs.a11yFallback && (LineA11y.isOn() || (Prefs.shizukuBoost && Shz.ready()))
             val autoAllowed = Prefs.autoSend && (act != null || a11yReady) && windowOk && !alreadyOnce && dayOk
 
             if (autoAllowed) {
@@ -181,9 +182,16 @@ class LineListener : NotificationListenerService() {
                     else why = if (!ok) "按回覆鈕失敗" else "${CONFIRM_MS / 1000} 秒內 LINE 沒確認"
                 } else why = "沒有回覆鈕"
                 // 備援：用無障礙打開對話、打字、按傳送
-                if (!confirmed && Prefs.a11yFallback && LineA11y.isOn()) {
+                if (!confirmed && a11yReady) {
                     log("「$title」$why，改用無障礙開對話送出…")
+                    // Shizuku 加強：無障礙被關就自動打開；螢幕關著／滑動鎖就叫醒解開
+                    var wokeByUs = false
+                    if (Prefs.shizukuBoost && Shz.ready()) {
+                        Shz.ensureA11y(this)
+                        wokeByUs = Shz.wakeAndUnlock(this)
+                    }
                     val o = LineA11y.send(title, ans, open)
+                    if (wokeByUs) { try { Thread.sleep(500) } catch (_: Exception) {}; Shz.sleepScreen() }
                     when (o.result) {
                         LineA11y.Result.SENT -> { confirmed = true; via = "用無障礙送出" }
                         LineA11y.Result.ALREADY -> { confirmed = true; via = "這句已經在對話裡了，不重送" }
