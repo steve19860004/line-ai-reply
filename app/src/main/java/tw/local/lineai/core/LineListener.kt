@@ -85,14 +85,22 @@ class LineListener : NotificationListenerService() {
 
         // 同一則訊息 LINE 常發兩個通知（有鈕／沒鈕）：合併成一次處理，只問一次 AI，
         // 回覆鈕記下來給處理中的那一個用（不管哪個先到都能自動送出）
-        if (action != null) actionByMsg[msgKey] = action
-        if (openIntent != null) openByMsg.putIfAbsent(msgKey, openIntent)
-        val prevAt = inFlight[msgKey]
-        if (prevAt != null && now - prevAt < MSG_DEDUP_MS) {
+        // 判斷是不是「同一則」：兩邊都有 LINE 訊息時間就比時間；沒有就看是不是幾秒內一起到
+        val prev = inFlight[msgKey]
+        val twin = prev != null && (
+            if (msgTime > 0 && prev.msgTime > 0) msgTime == prev.msgTime
+            else now - prev.at < TWIN_WINDOW_MS)
+        if (twin) {
+            if (action != null) actionByMsg[msgKey] = action
+            if (openIntent != null) openByMsg.putIfAbsent(msgKey, openIntent)
             log("「$title」同一則的第二個通知，合併處理" + if (action != null) "（已取得回覆鈕）" else ""); return
         }
         prune(now)
-        inFlight[msgKey] = now
+        // 新的一則（就算文字跟上一則一樣）：清掉上一則留下的回覆鈕，避免用到已失效的
+        actionByMsg.remove(msgKey); openByMsg.remove(msgKey)
+        if (action != null) actionByMsg[msgKey] = action
+        if (openIntent != null) openByMsg[msgKey] = openIntent
+        inFlight[msgKey] = InFlight(now, msgTime)
 
         log("收到「$title」：$text → 處理中…")
         App.bg {
@@ -152,8 +160,6 @@ class LineListener : NotificationListenerService() {
                     deliverDraft(this, title, text, ans, act, open)
                     return@bg
                 }
-                // 避免同一則訊息的雙通知各送一次
-                if (recentMsg(autoFired, msgKey)) { log("「$title」已自動回覆過(重複通知)，略過"); return@bg }
                 val ok = fireReply(this, act!!, ans)  // 用觸發這則的最新通知按鈕，不從通知列重抓舊的
                 lastReplyAt[key] = System.currentTimeMillis()
                 if (ok) {
@@ -200,7 +206,7 @@ class LineListener : NotificationListenerService() {
     /** 清掉過期的合併紀錄，避免越存越多。 */
     private fun prune(now: Long) {
         if (inFlight.size < 100) return
-        inFlight.entries.removeIf { now - it.value > 120_000L }
+        inFlight.entries.removeIf { now - it.value.at > 120_000L }
         actionByMsg.keys.retainAll(inFlight.keys); openByMsg.keys.retainAll(inFlight.keys)
     }
 
@@ -339,7 +345,9 @@ class LineListener : NotificationListenerService() {
         private val autoPending = ConcurrentHashMap<String, Long>()  // (標題+內文) → 準備自動送出的時間
         private val autoFired = ConcurrentHashMap<String, Long>()    // (標題+內文) → 已自動送出的時間
         private const val MSG_DEDUP_MS = 20_000L  // 同訊息雙通知去重的時間窗
-        private val inFlight = ConcurrentHashMap<String, Long>()                    // (標題+內文) → 開始處理時間
+        private class InFlight(val at: Long, val msgTime: Long)
+        private val inFlight = ConcurrentHashMap<String, InFlight>()                // (標題+內文) → 開始處理時間、LINE 訊息時間
+        private const val TWIN_WINDOW_MS = 5_000L  // 沒有訊息時間可比時，5 秒內同名同句才當同一則的雙通知
         private val actionByMsg = ConcurrentHashMap<String, Notification.Action>()  // (標題+內文) → 回覆鈕
         private val openByMsg = ConcurrentHashMap<String, PendingIntent>()          // (標題+內文) → 開啟對話
 
