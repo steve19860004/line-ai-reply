@@ -20,7 +20,8 @@ object MsgStore {
         // 去重：若最新一筆與這筆同人同內容（LINE 常對同一訊息發兩則通知），略過
         if (arr.length() > 0) {
             val f = arr.getJSONObject(0)
-            if (f.optString("s") == sender && f.optString("m") == text) return
+            if (f.optString("s") == sender && f.optString("m") == text &&
+                System.currentTimeMillis() - f.optLong("t") < 60_000L) return  // 60 秒內才算重複，之後再傳同一句照存
         }
         val out = JSONArray()
         out.put(JSONObject().put("t", System.currentTimeMillis()).put("s", sender).put("m", text))

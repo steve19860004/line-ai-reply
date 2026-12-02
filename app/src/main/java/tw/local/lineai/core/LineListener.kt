@@ -30,7 +30,9 @@ class LineListener : NotificationListenerService() {
         val n = sbn.notification ?: return
         val ex = n.extras
         val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()
-        val text = latestMessage(ex) ?: ex.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        val latest = latestMessage(ex)
+        val text = latest?.first ?: ex.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        val msgTime = latest?.second ?: 0L  // LINE 訊息本身的時間（同一則訊息不會變）
 
         // A：訊息備份／收回救回（常駐，不受總開關影響）
         if (!title.isNullOrBlank() && text.isNotBlank()) MsgStore.add(this, title, text)
@@ -68,9 +70,16 @@ class LineListener : NotificationListenerService() {
         if (intendAuto) autoPending[msgKey] = System.currentTimeMillis()
 
         val key = sbn.key ?: title
-        if (text == lastSentReply[key] || text == lastSentByTitle[title]) return  // 這句正是我們剛送出的回覆（LINE 回聲），略過
-        if (lastHandled[key] == text) return  // 同一句不重複
-        lastHandled[key] = text
+        if (text == lastSentReply[key] || text == lastSentByTitle[title]) { log("「$title」是剛送出的回覆（回聲），略過"); return }
+        // 同一則訊息的重複通知才略過；客人「再傳一次同一句話」是新訊息，要照回
+        val now0 = System.currentTimeMillis()
+        val prevH = lastHandled[key]
+        if (prevH != null && prevH.text == text) {
+            val same = if (msgTime > 0 && prevH.msgTime > 0) msgTime == prevH.msgTime
+                       else now0 - prevH.at < SAME_MSG_WINDOW_MS
+            if (same) { log("「$title」同一則訊息的重複通知，略過"); return }
+        }
+        lastHandled[key] = Handled(text, msgTime, now0)
         val now = System.currentTimeMillis()
         if (now - (lastReplyAt[key] ?: 0) < Prefs.delaySec * 1000L) { log("「$title」間隔太短，略過"); return }
 
@@ -195,10 +204,12 @@ class LineListener : NotificationListenerService() {
         actionByMsg.keys.retainAll(inFlight.keys); openByMsg.keys.retainAll(inFlight.keys)
     }
 
-    private fun latestMessage(ex: Bundle): String? {
+    /** 對話通知裡最新一則訊息：文字＋訊息時間。 */
+    private fun latestMessage(ex: Bundle): Pair<String, Long>? {
         val arr = ex.getParcelableArray(Notification.EXTRA_MESSAGES) ?: return null
         val last = arr.lastOrNull() as? Bundle ?: return null
-        return last.getCharSequence("text")?.toString()?.trim()
+        val t = last.getCharSequence("text")?.toString()?.trim() ?: return null
+        return t to last.getLong("time", 0L)
     }
 
     /**
@@ -314,7 +325,9 @@ class LineListener : NotificationListenerService() {
         const val LINE_PKG = "jp.naver.line.android"
         const val CHANNEL = "lineai_draft"
         @Volatile var connected = false
-        private val lastHandled = ConcurrentHashMap<String, String>()
+        private class Handled(val text: String, val msgTime: Long, val at: Long)
+        private val lastHandled = ConcurrentHashMap<String, Handled>()
+        private const val SAME_MSG_WINDOW_MS = 60_000L  // 沒有訊息時間可比時，60 秒內同一句才當重複
         private val lastReplyAt = ConcurrentHashMap<String, Long>()
         private val lastSentReply = ConcurrentHashMap<String, String>()  // 每個通知最後一次自動送出的內容
         private val lastSentByTitle = ConcurrentHashMap<String, String>()  // 每個對話（名稱）最後一次自動送出的內容

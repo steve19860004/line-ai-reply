@@ -29,7 +29,7 @@ object Sim {
     const val KEY = "line_reply"
 
     class Chat(val sender: String, val idBtn: Int, val idNoBtn: Int) {
-        val history = mutableListOf<Pair<String, Boolean>>()  // 文字, 是不是我發的
+        val history = mutableListOf<Triple<String, Boolean, Long>>()  // 文字, 是不是我發的, 訊息時間（固定不變，跟真 LINE 一樣）
     }
 
     val chats = ConcurrentHashMap<String, Chat>()
@@ -66,6 +66,14 @@ object Sim {
                 Thread.sleep(3500)
             }
         }
+        // 客人再傳一次「一模一樣」的話（實際很常見：在嗎？／重複問）
+        send(ctx, "ivy", 0, "${phrases[0]}（第1則）", Mode.NOBTN_FIRST)
+        Thread.sleep(3500)
+        send(ctx, "阿明", 1, "在嗎", Mode.BTN_FIRST)
+        Thread.sleep(12_000)
+        send(ctx, "阿明", 1, "在嗎", Mode.NOBTN_SLOW)
+        Thread.sleep(3500)
+
         // 同一人連發兩句（隔 2 秒）
         send(ctx, "急件客", 9, "冷氣漏水了", Mode.NOBTN_FIRST)
         Thread.sleep(2000)
@@ -77,7 +85,7 @@ object Sim {
 
     private fun send(ctx: Context, sender: String, idx: Int, text: String, mode: Mode) {
         val c = chats.getOrPut(sender) { Chat(sender, 1000 + idx * 10, 1000 + idx * 10 + 1) }
-        synchronized(c) { c.history.add(text to false) }
+        synchronized(c) { c.history.add(Triple(text, false, System.currentTimeMillis())) }
         expected.merge(sender, 1, Int::plus)
         Log.i(TAG, "SEND $sender「$text」[${mode.desc}]")
         when (mode) {
@@ -95,8 +103,7 @@ object Sim {
         val hist = synchronized(c) { c.history.takeLast(6) }
         val style = Notification.MessagingStyle(me)
         val who = Person.Builder().setName(c.sender).build()
-        var t = System.currentTimeMillis() - hist.size * 1000L
-        for ((txt, mine) in hist) style.addMessage(Notification.MessagingStyle.Message(txt, t++, if (mine) null else who))
+        for ((txt, mine, t) in hist) style.addMessage(Notification.MessagingStyle.Message(txt, t, if (mine) null else who))
         val b = Notification.Builder(ctx, CH)
             .setSmallIcon(android.R.drawable.sym_action_chat)
             .setContentTitle(c.sender)
@@ -129,7 +136,7 @@ object Sim {
         Log.i(TAG, "REPLY $sender ← $text")
         // 跟真 LINE 一樣：把我的回覆更新進對話通知（回聲）
         val c = chats[sender] ?: return
-        synchronized(c) { c.history.add(text to true) }
+        synchronized(c) { c.history.add(Triple(text, true, System.currentTimeMillis())) }
         post(ctx, c, true)
     }
 
