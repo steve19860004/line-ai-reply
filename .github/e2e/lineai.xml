@@ -1,0 +1,16 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="enabled" value="true" />
+    <boolean name="auto_send" value="true" />
+    <boolean name="use_overlay" value="false" />
+    <string name="provider">openai</string>
+    <string name="api_key">test-key</string>
+    <string name="model">mock</string>
+    <string name="endpoint">http://10.0.2.2:8080/v1</string>
+    <string name="ai_mode">cloud</string>
+    <int name="delay_sec" value="1" />
+    <int name="max_day" value="999" />
+    <boolean name="safety_brake" value="false" />
+    <boolean name="use_context" value="false" />
+    <boolean name="triage_enabled" value="true" />
+</map>

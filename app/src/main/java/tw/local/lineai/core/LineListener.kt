@@ -68,7 +68,7 @@ class LineListener : NotificationListenerService() {
         if (intendAuto) autoPending[msgKey] = System.currentTimeMillis()
 
         val key = sbn.key ?: title
-        if (text == lastSentReply[key]) return  // 這句正是我們剛送出的回覆（回聲），略過
+        if (text == lastSentReply[key] || text == lastSentByTitle[title]) return  // 這句正是我們剛送出的回覆（LINE 回聲），略過
         if (lastHandled[key] == text) return  // 同一句不重複
         lastHandled[key] = text
         val now = System.currentTimeMillis()
@@ -149,6 +149,7 @@ class LineListener : NotificationListenerService() {
                 lastReplyAt[key] = System.currentTimeMillis()
                 if (ok) {
                     lastSentReply[key] = ans  // 記住剛送出的，避免被自己的回覆觸發迴圈
+                    lastSentByTitle[title] = ans  // 回聲可能出現在同對話的另一個通知
                     autoFired[msgKey] = System.currentTimeMillis()
                     replyTimes.addFirst(System.currentTimeMillis())
                     incDayCount(title)
@@ -315,7 +316,8 @@ class LineListener : NotificationListenerService() {
         @Volatile var connected = false
         private val lastHandled = ConcurrentHashMap<String, String>()
         private val lastReplyAt = ConcurrentHashMap<String, Long>()
-        private val lastSentReply = ConcurrentHashMap<String, String>()  // 每個對話最後一次自動送出的內容
+        private val lastSentReply = ConcurrentHashMap<String, String>()  // 每個通知最後一次自動送出的內容
+        private val lastSentByTitle = ConcurrentHashMap<String, String>()  // 每個對話（名稱）最後一次自動送出的內容
         private val replyTimes = java.util.concurrent.ConcurrentLinkedDeque<Long>()  // E：自動送出時間戳
         private const val BRAKE_MAX = 6  // 60 秒內自動送出超過此數 → 觸發安全煞車
         const val CHANNEL_URGENT = "lineai_urgent"
@@ -333,6 +335,7 @@ class LineListener : NotificationListenerService() {
         private val tf = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
         fun log(s: String) {
             events.addFirst(tf.format(java.util.Date()) + "  " + s)
+            android.util.Log.i("LINEAI", s)
             while (events.size > 50) events.pollLast()
         }
 
