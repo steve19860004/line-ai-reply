@@ -62,6 +62,11 @@ object Prefs {
         get() = sp.getBoolean("triage_local", true)
         set(v) = sp.edit().putBoolean("triage_local", v).apply()
 
+    // 無障礙備援：通知回覆沒成功時，自動開 LINE 對話打字送出
+    var a11yFallback: Boolean
+        get() = sp.getBoolean("a11y_fallback", true)
+        set(v) = sp.edit().putBoolean("a11y_fallback", v).apply()
+
     // 範圍與防洗版
     var replyGroups: Boolean
         get() = sp.getBoolean("reply_groups", false)
@@ -168,7 +173,7 @@ object Prefs {
         put("urgentEnabled", urgentEnabled); put("urgentKeywords", urgentKeywords)
         put("blacklist", JSONArray(blacklist.toList())); put("useContext", useContext)
         put("aiMode", aiMode); put("localUrl", sp.getString("local_url", ""))
-        put("triageEnabled", triageEnabled); put("triageLocal", triageLocal)
+        put("triageEnabled", triageEnabled); put("triageLocal", triageLocal); put("a11yFallback", a11yFallback)
     }.toString(2)
 
     /** 從匯出的 JSON 還原設定；成功回 true。 */
@@ -206,6 +211,7 @@ object Prefs {
         if (o.has("localUrl")) localModelUrl = o.getString("localUrl")
         if (o.has("triageEnabled")) triageEnabled = o.getBoolean("triageEnabled")
         if (o.has("triageLocal")) triageLocal = o.getBoolean("triageLocal")
+        if (o.has("a11yFallback")) a11yFallback = o.getBoolean("a11yFallback")
         true
     } catch (_: Exception) { false }
 

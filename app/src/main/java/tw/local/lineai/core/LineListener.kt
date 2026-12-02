@@ -153,7 +153,8 @@ class LineListener : NotificationListenerService() {
             val windowOk = inAutoWindow()
             val alreadyOnce = Prefs.replyOnce && Prefs.repliedContacts.any { title.equals(it, true) }
             val dayOk = dayCountOk(title)  // 每日每人上限
-            val autoAllowed = Prefs.autoSend && act != null && windowOk && !alreadyOnce && dayOk
+            val a11yReady = Prefs.a11yFallback && LineA11y.isOn()
+            val autoAllowed = Prefs.autoSend && (act != null || a11yReady) && windowOk && !alreadyOnce && dayOk
 
             if (autoAllowed) {
                 // E：安全煞車（短時間自動回太多次 → 疑似迴圈，切回擬稿保護 LINE）
@@ -166,19 +167,36 @@ class LineListener : NotificationListenerService() {
                 // 先記住要送的內容：LINE 送出後會把這句更新到通知（回聲），用來確認真的有送到
                 lastSentReply[key] = ans
                 lastSentByTitle[title] = ans
-                val latch = java.util.concurrent.CountDownLatch(1)
-                pendingConfirm[title] = Confirm(ans, latch)
-                val ok = fireReply(this, act!!, ans)
-                // 不要馬上清 LINE 的通知：LINE 可能還在處理這次回覆，清掉會讓訊息送不出去
-                val confirmed = ok && latch.await(CONFIRM_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
-                pendingConfirm.remove(title)
+                var confirmed = false
+                var via = ""
+                var why = ""
+                if (act != null) {
+                    val latch = java.util.concurrent.CountDownLatch(1)
+                    pendingConfirm[title] = Confirm(ans, latch)
+                    val ok = fireReply(this, act, ans)
+                    // 不要馬上清 LINE 的通知：LINE 可能還在處理這次回覆，清掉會讓訊息送不出去
+                    confirmed = ok && latch.await(CONFIRM_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    pendingConfirm.remove(title)
+                    if (confirmed) via = "LINE 已確認送出"
+                    else why = if (!ok) "按回覆鈕失敗" else "${CONFIRM_MS / 1000} 秒內 LINE 沒確認"
+                } else why = "沒有回覆鈕"
+                // 備援：用無障礙打開對話、打字、按傳送
+                if (!confirmed && Prefs.a11yFallback && LineA11y.isOn()) {
+                    log("「$title」$why，改用無障礙開對話送出…")
+                    val o = LineA11y.send(title, ans, open)
+                    when (o.result) {
+                        LineA11y.Result.SENT -> { confirmed = true; via = "用無障礙送出" }
+                        LineA11y.Result.ALREADY -> { confirmed = true; via = "這句已經在對話裡了，不重送" }
+                        LineA11y.Result.FAIL -> why += "；無障礙備援失敗：${o.reason}"
+                    }
+                }
                 lastReplyAt[key] = System.currentTimeMillis()
                 if (confirmed) {
                     autoFired[msgKey] = System.currentTimeMillis()
                     replyTimes.addFirst(System.currentTimeMillis())
                     incDayCount(title)
                     if (Prefs.replyOnce) Prefs.repliedContacts = Prefs.repliedContacts + title
-                    log("✓ 已自動回覆「$title」（LINE 已確認送出）：$ans")
+                    log("✓ 已自動回覆「$title」（$via）：$ans")
                     // LINE 確認後再清掉這個對話的通知，讓下一句拿到全新的回覆鈕
                     App.bg {
                         try { Thread.sleep(1500) } catch (_: Exception) {}
@@ -189,8 +207,7 @@ class LineListener : NotificationListenerService() {
                         }
                     }
                 } else {
-                    log(if (!ok) "⚠️「$title」按回覆鈕失敗，改通知你手動送：$ans"
-                        else "⚠️「$title」已按回覆鈕，但 ${CONFIRM_MS / 1000} 秒內 LINE 沒有確認送出（可能被系統擋住），改通知你手動送：$ans")
+                    log("⚠️「$title」自動回覆沒送成功（$why），改通知你手動送：$ans")
                     postDraft(this, "$title（自動回覆可能沒送到 LINE）", ans, null, open)
                 }
             } else {
@@ -198,7 +215,7 @@ class LineListener : NotificationListenerService() {
                     Prefs.autoSend && !windowOk -> log("「$title」非自動時段，改擬稿")
                     Prefs.autoSend && alreadyOnce -> log("「$title」已自動回過一次，改擬稿交給你")
                     Prefs.autoSend && !dayOk -> log("「$title」今天已達自動回上限，改擬稿")
-                    Prefs.autoSend && act == null -> log("「$title」找不到回覆鈕，改擬稿")
+                    Prefs.autoSend && act == null -> log("「$title」找不到回覆鈕（無障礙備援沒開），改擬稿")
                 }
                 deliverDraft(this, title, text, ans, act, open)
             }

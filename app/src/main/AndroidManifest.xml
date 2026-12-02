@@ -27,6 +27,17 @@
         <uses-native-library android:name="libvndksupport.so" android:required="false" />
         <uses-native-library android:name="libOpenCL.so" android:required="false" />
 
+        <service
+            android:name=".core.LineA11y"
+            android:exported="false"
+            android:label="LINE AI 回覆（無障礙備援）"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/a11y" />
+        </service>
+
         <receiver android:name=".core.ReplyReceiver" android:exported="false" />
 
         <service

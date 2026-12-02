@@ -36,6 +36,8 @@ object Sim {
     val expected = ConcurrentHashMap<String, Int>()
     val replies = ConcurrentHashMap<String, MutableList<String>>()
     private val usedTokens = ConcurrentHashMap.newKeySet<Int>()
+    val dropSenders = setOf("掉訊息客")     // 通知回覆被系統吃掉：沒送出、也沒回聲
+    val noEchoSenders = setOf("不回聲客")   // 通知回覆有送出，但 LINE 沒把回覆更新進通知
     @Volatile var stale = 0
     @Volatile private var token = 100
     @Volatile var started = false
@@ -43,7 +45,7 @@ object Sim {
 
     enum class Mode(val desc: String) {
         BTN_FIRST("有鈕先到"), NOBTN_FIRST("沒鈕先到 50ms"), NOBTN_SLOW("沒鈕先到 800ms"),
-        BTN_ONLY("只有有鈕"), NOBTN_VERY_SLOW("沒鈕先到 1800ms")
+        BTN_ONLY("只有有鈕"), NOBTN_VERY_SLOW("沒鈕先到 1800ms"), NOBTN_ONLY("只有沒鈕")
     }
 
     private val phrases = listOf(
@@ -55,7 +57,7 @@ object Sim {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, "聊天", NotificationManager.IMPORTANCE_HIGH))
         val senders = listOf("ivy", "阿明", "王小姐")
-        val modes = Mode.values()
+        val modes = Mode.values().filter { it != Mode.NOBTN_ONLY }
         var k = 0
         Log.i(TAG, "START")
         for (round in 0 until 4) {
@@ -73,6 +75,16 @@ object Sim {
         Thread.sleep(12_000)
         send(ctx, "阿明", 1, "在嗎", Mode.NOBTN_SLOW)
         Thread.sleep(3500)
+
+        // 通知回覆失敗 → 要靠無障礙備援開對話送出
+        send(ctx, "掉訊息客", 5, "冷氣不冷請幫忙", Mode.BTN_FIRST)
+        Thread.sleep(25_000)
+        // 有送出但沒回聲 → 備援要看到已經在對話裡、不能重送
+        send(ctx, "不回聲客", 6, "可以約週六嗎", Mode.NOBTN_FIRST)
+        Thread.sleep(25_000)
+        // 完全沒有回覆鈕 → 直接用無障礙
+        send(ctx, "沒鈕客", 7, "請問清洗價格", Mode.NOBTN_ONLY)
+        Thread.sleep(18_000)
 
         // 同一人連發兩句（隔 2 秒）
         send(ctx, "急件客", 9, "冷氣漏水了", Mode.NOBTN_FIRST)
@@ -94,6 +106,7 @@ object Sim {
             Mode.NOBTN_SLOW -> { post(ctx, c, false); Thread.sleep(800); post(ctx, c, true) }
             Mode.NOBTN_VERY_SLOW -> { post(ctx, c, false); Thread.sleep(1800); post(ctx, c, true) }
             Mode.BTN_ONLY -> post(ctx, c, true)
+            Mode.NOBTN_ONLY -> post(ctx, c, false)
         }
     }
 
@@ -109,6 +122,11 @@ object Sim {
             .setContentTitle(c.sender)
             .setContentText(hist.last().first)
             .setStyle(style)
+            .setContentIntent(PendingIntent.getActivity(
+                ctx, c.idBtn + 5000,
+                Intent(ctx, ChatActivity::class.java).putExtra("sender", c.sender)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         if (withButton) {
             val tk = nextToken()
             val pi = PendingIntent.getBroadcast(
@@ -127,6 +145,7 @@ object Sim {
     }
 
     fun onReply(ctx: Context, tk: Int, sender: String, text: String) {
+        if (sender in dropSenders) { Log.w(TAG, "DROP $sender 通知回覆被吃掉（模擬）：$text"); return }
         if (!usedTokens.add(tk)) {
             stale++
             Log.w(TAG, "STALE $sender 用了已失效的回覆鈕，這則在真 LINE 會送不出去：$text")
@@ -137,7 +156,15 @@ object Sim {
         // 跟真 LINE 一樣：把我的回覆更新進對話通知（回聲）
         val c = chats[sender] ?: return
         synchronized(c) { c.history.add(Triple(text, true, System.currentTimeMillis())) }
+        if (sender in noEchoSenders) { Log.i(TAG, "NOECHO $sender 有送出但不回聲"); return }
         post(ctx, c, true)
+    }
+
+    /** 從聊天畫面按「傳送」送出的（無障礙備援）。 */
+    fun onUiSend(sender: String, text: String) {
+        replies.getOrPut(sender) { java.util.Collections.synchronizedList(mutableListOf()) }.add(text)
+        chats[sender]?.let { c -> synchronized(c) { c.history.add(Triple(text, true, System.currentTimeMillis())) } }
+        Log.i(TAG, "REPLY(UI) $sender ← $text")
     }
 
     private fun report() {
@@ -160,6 +187,40 @@ class SimActivity : Activity() {
         if (Sim.started) return
         Sim.started = true
         Thread { runCatching { Sim.run(applicationContext) }.onFailure { Log.e(Sim.TAG, "CRASH", it); Log.i(Sim.TAG, "DONE") } }.start()
+    }
+}
+
+/** 模擬 LINE 聊天室：上方對話名稱、訊息列表、下方輸入框＋傳送鈕（有字才出現）。 */
+class ChatActivity : Activity() {
+    override fun onCreate(s: Bundle?) {
+        super.onCreate(s)
+        val sender = intent.getStringExtra("sender") ?: "?"
+        val root = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(24, 48, 24, 24) }
+        root.addView(android.widget.TextView(this).apply { text = sender; textSize = 20f })
+        val hist = Sim.chats[sender]?.let { c -> synchronized(c) { c.history.toList() } } ?: emptyList()
+        for ((t, mine, _) in hist.takeLast(8))
+            root.addView(android.widget.TextView(this).apply { text = t; gravity = if (mine) android.view.Gravity.END else android.view.Gravity.START })
+        val row = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
+        val edit = android.widget.EditText(this).apply { id = R.id.chat_input; hint = "輸入訊息" }
+        val btn = android.widget.Button(this).apply {
+            id = R.id.chat_send_button; text = "→"; contentDescription = "傳送"; visibility = android.view.View.GONE
+        }
+        edit.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+            override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) {
+                btn.visibility = if (e.isNullOrEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+            }
+        })
+        btn.setOnClickListener {
+            val t = edit.text.toString()
+            if (t.isNotEmpty()) { Sim.onUiSend(sender, t); edit.setText("") }
+        }
+        row.addView(edit, android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(btn)
+        root.addView(row)
+        setContentView(root)
+        Log.i(Sim.TAG, "CHAT_OPEN $sender")
     }
 }
 

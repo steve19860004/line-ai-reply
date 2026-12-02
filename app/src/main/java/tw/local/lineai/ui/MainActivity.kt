@@ -144,6 +144,16 @@ class MainActivity : Activity() {
                 switch("用本機模型先判斷要不要回（需先下載本機模型）", Prefs.triageLocal) { Prefs.triageLocal = it }
                 text("例如「好」「謝謝」「收到」、純貼圖表情、廣告會直接略過；有急件關鍵字或關鍵字規則的一律照常處理。拿不準時一律會回。", color = sub)
             }
+            switch("無障礙備援（通知回覆沒送成功時，自動開 LINE 對話打字送出）", Prefs.a11yFallback) { Prefs.a11yFallback = it; build() }
+            if (Prefs.a11yFallback) {
+                val on = tw.local.lineai.core.LineA11y.isOn()
+                text(if (on) "無障礙備援：已開啟 ✓" else "無障礙備援：未開啟 ✗（到無障礙設定打開「LINE AI 回覆（無障礙備援）」）",
+                    color = if (on) sub else bad)
+                if (!on) button("前往開啟無障礙", primary = true) {
+                    runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                }
+                text("※ 開關是灰色按不了：到「設定 → 應用 → LINE AI 回覆」右上角 ⋮ →「允許受限制的設定」，再回來開。\n※ 螢幕要亮著、沒鎖才送得出去；鎖屏時會改跳通知請你手動送。\n※ 只會在畫面上看到同名對話才送，避免送錯人。vivo／小米請開本 App「自啟動」，避免無障礙被系統關掉。", color = sub)
+            }
             switch("也自動回群組", Prefs.replyGroups) { Prefs.replyGroups = it }
             switch("只回白名單聯絡人", Prefs.onlyWhitelist) { Prefs.onlyWhitelist = it }
             field("白名單（對話名稱，用逗號分隔）", Prefs.whitelist.joinToString("，")) {

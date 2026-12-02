@@ -3,6 +3,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application android:label="FakeLine">
         <activity android:name=".SimActivity" android:exported="true" />
+        <activity android:name=".ChatActivity" android:exported="false" />
         <receiver android:name=".ReplyReceiver" android:exported="false" />
     </application>
 </manifest>

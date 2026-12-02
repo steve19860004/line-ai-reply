@@ -17,12 +17,18 @@ adb shell run-as tw.local.lineai cp /data/local/tmp/lineai.xml shared_prefs/line
 
 # 開通知讀取權限（等同手動到設定打勾）
 adb shell cmd notification allow_listener tw.local.lineai/tw.local.lineai.core.LineListener
+# 開無障礙備援、螢幕保持亮著不鎖
+adb shell settings put secure enabled_accessibility_services tw.local.lineai/tw.local.lineai.core.LineA11y
+adb shell settings put secure accessibility_enabled 1
+adb shell svc power stayon true
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
 sleep 10
 
 adb logcat -c
 adb shell am start -n jp.naver.line.android/.SimActivity
 
-for i in $(seq 1 150); do
+for i in $(seq 1 200); do
   if adb logcat -d -s FAKELINE:* | grep -q "DONE"; then break; fi
   sleep 2
 done
@@ -35,5 +41,7 @@ echo "======== LINE AI 回覆 事件 ========"
 cat lineai.log
 grep -q "PASS" fakeline.log || exit 1
 # 每一則都要拿到 LINE 的送出確認，不能有「沒有確認送出」
-if grep -q "沒有確認送出\|按回覆鈕失敗" lineai.log; then echo "有回覆沒拿到 LINE 確認"; exit 1; fi
+if grep -q "改通知你手動送" lineai.log; then echo "有回覆沒送成功"; exit 1; fi
+grep -q "用無障礙送出" lineai.log || { echo "無障礙備援沒被測到"; exit 1; }
+grep -q "已經在對話裡了，不重送" lineai.log || { echo "不重送的情況沒被測到"; exit 1; }
 grep -c "LINE 已確認送出" lineai.log
