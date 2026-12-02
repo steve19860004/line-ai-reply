@@ -70,7 +70,10 @@ class LineListener : NotificationListenerService() {
         if (intendAuto) autoPending[msgKey] = System.currentTimeMillis()
 
         val key = sbn.key ?: title
-        if (text == lastSentReply[key] || text == lastSentByTitle[title]) { log("「$title」是剛送出的回覆（回聲），略過"); return }
+        if (text == lastSentReply[key] || text == lastSentByTitle[title]) {
+            pendingConfirm[title]?.let { if (it.text == text) it.latch.countDown() }  // LINE 已把回覆更新進通知＝真的送出了
+            log("「$title」是剛送出的回覆（回聲），略過"); return
+        }
         // 同一則訊息的重複通知才略過；客人「再傳一次同一句話」是新訊息，要照回
         val now0 = System.currentTimeMillis()
         val prevH = lastHandled[key]
@@ -160,26 +163,36 @@ class LineListener : NotificationListenerService() {
                     deliverDraft(this, title, text, ans, act, open)
                     return@bg
                 }
-                val ok = fireReply(this, act!!, ans)  // 用觸發這則的最新通知按鈕，不從通知列重抓舊的
+                // 先記住要送的內容：LINE 送出後會把這句更新到通知（回聲），用來確認真的有送到
+                lastSentReply[key] = ans
+                lastSentByTitle[title] = ans
+                val latch = java.util.concurrent.CountDownLatch(1)
+                pendingConfirm[title] = Confirm(ans, latch)
+                val ok = fireReply(this, act!!, ans)
+                // 不要馬上清 LINE 的通知：LINE 可能還在處理這次回覆，清掉會讓訊息送不出去
+                val confirmed = ok && latch.await(CONFIRM_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+                pendingConfirm.remove(title)
                 lastReplyAt[key] = System.currentTimeMillis()
-                if (ok) {
-                    lastSentReply[key] = ans  // 記住剛送出的，避免被自己的回覆觸發迴圈
-                    lastSentByTitle[title] = ans  // 回聲可能出現在同對話的另一個通知
+                if (confirmed) {
                     autoFired[msgKey] = System.currentTimeMillis()
                     replyTimes.addFirst(System.currentTimeMillis())
                     incDayCount(title)
                     if (Prefs.replyOnce) Prefs.repliedContacts = Prefs.repliedContacts + title
-                    // 送出後清掉這則通知，逼 LINE 下次對同一人給「全新的回覆鈕」，
-                    // 解決「同一對話第一句後就送不出去」（回覆鈕用過一次失效）的問題
-                    // 兩個通知（有鈕／沒鈕）都清掉
-                    sbn.key?.let { runCatching { cancelNotification(it) } }
-                    runCatching {
-                        activeNotifications?.filter { it.packageName == LINE_PKG &&
-                            it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim() == title }
-                            ?.forEach { cancelNotification(it.key) }
+                    log("✓ 已自動回覆「$title」（LINE 已確認送出）：$ans")
+                    // LINE 確認後再清掉這個對話的通知，讓下一句拿到全新的回覆鈕
+                    App.bg {
+                        try { Thread.sleep(1500) } catch (_: Exception) {}
+                        runCatching {
+                            activeNotifications?.filter { it.packageName == LINE_PKG &&
+                                it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim() == title }
+                                ?.forEach { cancelNotification(it.key) }
+                        }
                     }
+                } else {
+                    log(if (!ok) "⚠️「$title」按回覆鈕失敗，改通知你手動送：$ans"
+                        else "⚠️「$title」已按回覆鈕，但 ${CONFIRM_MS / 1000} 秒內 LINE 沒有確認送出（可能被系統擋住），改通知你手動送：$ans")
+                    postDraft(this, "$title（自動回覆可能沒送到 LINE）", ans, null, open)
                 }
-                log(if (ok) "已自動回覆「$title」：$ans" else "送出失敗「$title」")
             } else {
                 when {
                     Prefs.autoSend && !windowOk -> log("「$title」非自動時段，改擬稿")
@@ -345,6 +358,9 @@ class LineListener : NotificationListenerService() {
         private val autoPending = ConcurrentHashMap<String, Long>()  // (標題+內文) → 準備自動送出的時間
         private val autoFired = ConcurrentHashMap<String, Long>()    // (標題+內文) → 已自動送出的時間
         private const val MSG_DEDUP_MS = 20_000L  // 同訊息雙通知去重的時間窗
+        private class Confirm(val text: String, val latch: java.util.concurrent.CountDownLatch)
+        private val pendingConfirm = ConcurrentHashMap<String, Confirm>()  // 對話名稱 → 等 LINE 確認的回覆
+        private const val CONFIRM_MS = 10_000L
         private class InFlight(val at: Long, val msgTime: Long)
         private val inFlight = ConcurrentHashMap<String, InFlight>()                // (標題+內文) → 開始處理時間、LINE 訊息時間
         private const val TWIN_WINDOW_MS = 5_000L  // 沒有訊息時間可比時，5 秒內同名同句才當同一則的雙通知

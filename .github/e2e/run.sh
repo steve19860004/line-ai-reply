@@ -33,4 +33,7 @@ echo "======== 假 LINE 結果 ========"
 cat fakeline.log
 echo "======== LINE AI 回覆 事件 ========"
 cat lineai.log
-grep -q "PASS" fakeline.log
+grep -q "PASS" fakeline.log || exit 1
+# 每一則都要拿到 LINE 的送出確認，不能有「沒有確認送出」
+if grep -q "沒有確認送出\|按回覆鈕失敗" lineai.log; then echo "有回覆沒拿到 LINE 確認"; exit 1; fi
+grep -c "LINE 已確認送出" lineai.log

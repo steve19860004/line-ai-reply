@@ -15,7 +15,7 @@ class App : Application() {
     companion object {
         lateinit var app: App; private set
         private val main = Handler(Looper.getMainLooper())
-        private val pool = Executors.newFixedThreadPool(2)
+        private val pool = Executors.newFixedThreadPool(4)
         fun bg(block: () -> Unit) { pool.execute { runCatching(block) } }
         fun ui(block: () -> Unit) { main.post(block) }
     }
