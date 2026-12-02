@@ -74,6 +74,17 @@ class LineListener : NotificationListenerService() {
         val now = System.currentTimeMillis()
         if (now - (lastReplyAt[key] ?: 0) < Prefs.delaySec * 1000L) { log("「$title」間隔太短，略過"); return }
 
+        // 同一則訊息 LINE 常發兩個通知（有鈕／沒鈕）：合併成一次處理，只問一次 AI，
+        // 回覆鈕記下來給處理中的那一個用（不管哪個先到都能自動送出）
+        if (action != null) actionByMsg[msgKey] = action
+        if (openIntent != null) openByMsg.putIfAbsent(msgKey, openIntent)
+        val prevAt = inFlight[msgKey]
+        if (prevAt != null && now - prevAt < MSG_DEDUP_MS) {
+            log("「$title」同一則的第二個通知，合併處理" + if (action != null) "（已取得回覆鈕）" else ""); return
+        }
+        prune(now)
+        inFlight[msgKey] = now
+
         log("收到「$title」：$text → 處理中…")
         App.bg {
             try { Thread.sleep(Prefs.delaySec * 1000L) } catch (_: Exception) {}
@@ -113,23 +124,28 @@ class LineListener : NotificationListenerService() {
             }
             val ans = applyVars(base, title)  // 變數替換 {名字}{時間}
 
+            // 回覆鈕：自己的 → 同一則另一個通知的 → 同對話最近的通知裡的
+            val act: Notification.Action? = action ?: actionByMsg[msgKey]
+                ?: findActiveAction(title)?.also { log("「$title」這個通知沒回覆鈕，改用同對話較新的回覆鈕") }
+            val open: PendingIntent? = openIntent ?: openByMsg[msgKey]
+
             // C/D：是否允許自動送出
             val windowOk = inAutoWindow()
             val alreadyOnce = Prefs.replyOnce && Prefs.repliedContacts.any { title.equals(it, true) }
             val dayOk = dayCountOk(title)  // 每日每人上限
-            val autoAllowed = Prefs.autoSend && action != null && windowOk && !alreadyOnce && dayOk
+            val autoAllowed = Prefs.autoSend && act != null && windowOk && !alreadyOnce && dayOk
 
             if (autoAllowed) {
                 // E：安全煞車（短時間自動回太多次 → 疑似迴圈，切回擬稿保護 LINE）
                 if (Prefs.safetyBrake && recentReplies() >= BRAKE_MAX) {
                     Prefs.autoSend = false
                     log("⚠️ 短時間自動回太多次，已自動切回擬稿保護 LINE")
-                    deliverDraft(this, title, text, ans, action, openIntent)
+                    deliverDraft(this, title, text, ans, act, open)
                     return@bg
                 }
                 // 避免同一則訊息的雙通知各送一次
                 if (recentMsg(autoFired, msgKey)) { log("「$title」已自動回覆過(重複通知)，略過"); return@bg }
-                val ok = fireReply(this, action, ans)  // 用觸發這則的最新通知按鈕，不從通知列重抓舊的
+                val ok = fireReply(this, act!!, ans)  // 用觸發這則的最新通知按鈕，不從通知列重抓舊的
                 lastReplyAt[key] = System.currentTimeMillis()
                 if (ok) {
                     lastSentReply[key] = ans  // 記住剛送出的，避免被自己的回覆觸發迴圈
@@ -139,23 +155,43 @@ class LineListener : NotificationListenerService() {
                     if (Prefs.replyOnce) Prefs.repliedContacts = Prefs.repliedContacts + title
                     // 送出後清掉這則通知，逼 LINE 下次對同一人給「全新的回覆鈕」，
                     // 解決「同一對話第一句後就送不出去」（回覆鈕用過一次失效）的問題
+                    // 兩個通知（有鈕／沒鈕）都清掉
                     sbn.key?.let { runCatching { cancelNotification(it) } }
+                    runCatching {
+                        activeNotifications?.filter { it.packageName == LINE_PKG &&
+                            it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim() == title }
+                            ?.forEach { cancelNotification(it.key) }
+                    }
                 }
                 log(if (ok) "已自動回覆「$title」：$ans" else "送出失敗「$title」")
             } else {
-                // 同一則訊息已由「有回覆鈕」的通知自動送出（或正要送出）→ 不要再跳多餘草稿
-                if (recentMsg(autoPending, msgKey) || recentMsg(autoFired, msgKey)) {
-                    log("「$title」已由自動回覆處理，略過多餘草稿"); return@bg
-                }
                 when {
                     Prefs.autoSend && !windowOk -> log("「$title」非自動時段，改擬稿")
                     Prefs.autoSend && alreadyOnce -> log("「$title」已自動回過一次，改擬稿交給你")
                     Prefs.autoSend && !dayOk -> log("「$title」今天已達自動回上限，改擬稿")
-                    Prefs.autoSend && action == null -> log("「$title」無回覆鈕，改擬稿")
+                    Prefs.autoSend && act == null -> log("「$title」找不到回覆鈕，改擬稿")
                 }
-                deliverDraft(this, title, text, ans, action, openIntent)
+                deliverDraft(this, title, text, ans, act, open)
             }
         }
+    }
+
+    /** 從通知列找同一個對話、2 分鐘內的 LINE 通知裡的回覆鈕（取最新的）。 */
+    private fun findActiveAction(title: String): Notification.Action? = runCatching {
+        val since = System.currentTimeMillis() - 120_000L
+        activeNotifications?.asSequence()
+            ?.filter { it.packageName == LINE_PKG && it.postTime >= since }
+            ?.filter { it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim() == title }
+            ?.sortedByDescending { it.postTime }
+            ?.mapNotNull { s -> s.notification.actions?.firstOrNull { !it.remoteInputs.isNullOrEmpty() } }
+            ?.firstOrNull()
+    }.getOrNull()
+
+    /** 清掉過期的合併紀錄，避免越存越多。 */
+    private fun prune(now: Long) {
+        if (inFlight.size < 100) return
+        inFlight.entries.removeIf { now - it.value > 120_000L }
+        actionByMsg.keys.retainAll(inFlight.keys); openByMsg.keys.retainAll(inFlight.keys)
     }
 
     private fun latestMessage(ex: Bundle): String? {
@@ -288,6 +324,9 @@ class LineListener : NotificationListenerService() {
         private val autoPending = ConcurrentHashMap<String, Long>()  // (標題+內文) → 準備自動送出的時間
         private val autoFired = ConcurrentHashMap<String, Long>()    // (標題+內文) → 已自動送出的時間
         private const val MSG_DEDUP_MS = 20_000L  // 同訊息雙通知去重的時間窗
+        private val inFlight = ConcurrentHashMap<String, Long>()                    // (標題+內文) → 開始處理時間
+        private val actionByMsg = ConcurrentHashMap<String, Notification.Action>()  // (標題+內文) → 回覆鈕
+        private val openByMsg = ConcurrentHashMap<String, PendingIntent>()          // (標題+內文) → 開啟對話
 
         // 最近事件（除錯用）
         val events = java.util.concurrent.ConcurrentLinkedDeque<String>()
