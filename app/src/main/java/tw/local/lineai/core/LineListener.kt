@@ -111,9 +111,16 @@ class LineListener : NotificationListenerService() {
             try { Thread.sleep(Prefs.delaySec * 1000L) } catch (_: Exception) {}
             if (!Prefs.enabled) return@bg
 
+            // 交給你處理：抱怨、議價、退款、取消這類，不自動回，改通知本人（最優先，外出模式也一樣）
+            Triage.handoffKeyword(text)?.let { kw ->
+                postHandoff(this, title, text, "關鍵字「$kw」", open0(msgKey, openIntent))
+                return@bg
+            }
+
             // 新朋友歡迎語：第一次遇到這個對話 → 先回歡迎語（之後正常流程）
             val isNew = title !in Prefs.knownContacts
             if (isNew) Prefs.knownContacts = Prefs.knownContacts + title
+            var fromAi = false  // 這次回覆是不是 AI 寫的（只有 AI 寫的才做安全檢查）
             val base: String = when {
                 // 外出/忙碌模式最優先：一律回固定訊息
                 Prefs.awayEnabled && Prefs.awayText.isNotBlank() -> {
@@ -132,6 +139,10 @@ class LineListener : NotificationListenerService() {
                         val v = Triage.judge(this, text, urgentHit)
                         if (v.by.isNotEmpty() && v.label.isNotEmpty())
                             log("「$title」分類：${v.label}（${v.by}）")
+                        if (v.handoff) {
+                            postHandoff(this, title, text, "${v.by}判斷：${v.label}", open0(msgKey, openIntent))
+                            return@bg
+                        }
                         if (v.skip) {
                             if (kw != null) { log("過濾判斷不用回，但有關鍵字 →「$kw」") }
                             else { log("「$title」判斷不需回覆，略過（未送 AI）"); return@bg }
@@ -139,7 +150,7 @@ class LineListener : NotificationListenerService() {
                         val ai = if (v.skip && kw != null) kw else Ai.reply(text, title, buildHistory(this, title)).getOrElse { log("AI 失敗：${it.message}"); return@bg }
                         if (ai.isBlank()) {
                             if (kw != null) kw else { log("「$title」AI 判斷不回(空回覆)"); return@bg }
-                        } else ai
+                        } else { if (!(v.skip && kw != null)) fromAi = true; ai }
                     }
                 }
             }
@@ -155,7 +166,17 @@ class LineListener : NotificationListenerService() {
             val alreadyOnce = Prefs.replyOnce && Prefs.repliedContacts.any { title.equals(it, true) }
             val dayOk = dayCountOk(title)  // 每日每人上限
             val a11yReady = Prefs.a11yFallback && (LineA11y.isOn() || (Prefs.shizukuBoost && Shz.ready()))
-            val autoAllowed = Prefs.autoSend && (act != null || a11yReady) && windowOk && !alreadyOnce && dayOk
+            // 安全檢查（寫死在程式裡）：有疑慮的 AI 回覆，就算全自動也改擬稿給你看
+            val guardWhy: String? = when {
+                !Prefs.autoSend -> null
+                fromAi && Prefs.replyGuard -> ReplyGuard.check(ans)
+                else -> null
+            } ?: if (Prefs.autoSend && Prefs.loopGuard) when {
+                fromAi && ans == lastSentByTitle[title] -> "AI 回得跟上一句一模一樣，疑似卡住"
+                contactRecent(title) >= LOOP_MAX -> "${LOOP_WINDOW_MS / 60000} 分鐘內已自動回對方 $LOOP_MAX 次，疑似跟機器人互回"
+                else -> null
+            } else null
+            val autoAllowed = Prefs.autoSend && (act != null || a11yReady) && windowOk && !alreadyOnce && dayOk && guardWhy == null
 
             if (autoAllowed) {
                 // E：安全煞車（短時間自動回太多次 → 疑似迴圈，切回擬稿保護 LINE）
@@ -202,6 +223,7 @@ class LineListener : NotificationListenerService() {
                 if (confirmed) {
                     autoFired[msgKey] = System.currentTimeMillis()
                     replyTimes.addFirst(System.currentTimeMillis())
+                    contactTimes.getOrPut(title) { java.util.concurrent.ConcurrentLinkedDeque() }.addFirst(System.currentTimeMillis())
                     incDayCount(title)
                     if (Prefs.replyOnce) Prefs.repliedContacts = Prefs.repliedContacts + title
                     log("✓ 已自動回覆「$title」（$via）：$ans")
@@ -220,6 +242,7 @@ class LineListener : NotificationListenerService() {
                 }
             } else {
                 when {
+                    guardWhy != null -> log("🛡️「$title」$guardWhy → 改擬稿，請你確認再送")
                     Prefs.autoSend && !windowOk -> log("「$title」非自動時段，改擬稿")
                     Prefs.autoSend && alreadyOnce -> log("「$title」已自動回過一次，改擬稿交給你")
                     Prefs.autoSend && !dayOk -> log("「$title」今天已達自動回上限，改擬稿")
@@ -332,6 +355,32 @@ class LineListener : NotificationListenerService() {
         return System.currentTimeMillis() - t < MSG_DEDUP_MS
     }
 
+    private fun open0(msgKey: String, own: PendingIntent?): PendingIntent? = own ?: openByMsg[msgKey]
+
+    /** 防互回：最近 LOOP_WINDOW_MS 內自動回這個人的次數。 */
+    private fun contactRecent(title: String): Int {
+        val q = contactTimes[title] ?: return 0
+        val now = System.currentTimeMillis()
+        while (q.isNotEmpty() && now - (q.peekLast() ?: now) > LOOP_WINDOW_MS) q.pollLast()
+        return q.size
+    }
+
+    /** 交給你：不自動回，發一則高優先通知請本人處理。 */
+    private fun postHandoff(ctx: android.content.Context, sender: String, text: String, why: String, open: PendingIntent?) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL_HANDOFF) == null)
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_HANDOFF, "交給你處理", NotificationManager.IMPORTANCE_HIGH))
+        val b = Notification.Builder(ctx, CHANNEL_HANDOFF)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("🙋 請親自回覆：$sender")
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText("$text\n\n（$why，AI 沒有自動回）"))
+            .setAutoCancel(true)
+        if (open != null) b.setContentIntent(open)
+        nm.notify(910000 + (sender.hashCode() and 0xffff), b.build())
+        log("🙋「$sender」要你親自處理（$why），不自動回")
+    }
+
     /** E：最近 60 秒內自動送出的次數。 */
     private fun recentReplies(): Int {
         val now = System.currentTimeMillis()
@@ -378,6 +427,10 @@ class LineListener : NotificationListenerService() {
         private val replyTimes = java.util.concurrent.ConcurrentLinkedDeque<Long>()  // E：自動送出時間戳
         private const val BRAKE_MAX = 6  // 60 秒內自動送出超過此數 → 觸發安全煞車
         const val CHANNEL_URGENT = "lineai_urgent"
+        const val CHANNEL_HANDOFF = "lineai_handoff"
+        private val contactTimes = ConcurrentHashMap<String, java.util.concurrent.ConcurrentLinkedDeque<Long>>()  // 每人自動送出時間
+        private const val LOOP_MAX = 5                 // 防互回：時間窗內同一人最多自動回幾次
+        private const val LOOP_WINDOW_MS = 180_000L    // 防互回：3 分鐘
         private var dayKey = ""  // 每日計數的日期
         private val dayCount = ConcurrentHashMap<String, Int>()  // 每人今日自動回次數
         private val autoPending = ConcurrentHashMap<String, Long>()  // (標題+內文) → 準備自動送出的時間

@@ -144,6 +144,15 @@ class MainActivity : Activity() {
                 switch("用本機模型先判斷要不要回（需先下載本機模型）", Prefs.triageLocal) { Prefs.triageLocal = it }
                 text("例如「好」「謝謝」「收到」、純貼圖表情、廣告會直接略過；有急件關鍵字或關鍵字規則的一律照常處理。拿不準時一律會回。", color = sub)
             }
+            switch("🙋 交給我處理（抱怨、殺價、退款、取消不自動回，改通知你）", Prefs.handoffEnabled) { Prefs.handoffEnabled = it; build() }
+            if (Prefs.handoffEnabled) {
+                field("交給我的關鍵字（逗號分隔）", Prefs.handoffKeywords, lines = 2) { Prefs.handoffKeywords = it }
+                button("還原預設關鍵字") { Prefs.handoffKeywords = Prefs.DEFAULT_HANDOFF; toast("已還原"); build() }
+                text("訊息裡有這些字，AI 就不碰，直接跳「🙋 請親自回覆」通知給你（外出模式也一樣）。有下載本機模型時，本機模型也會幫忙認出抱怨、議價這類訊息。", color = sub)
+            }
+            switch("🛡️ AI 回覆安全檢查（提到金額、匯款、連結、保證、打折的回覆改成擬稿）", Prefs.replyGuard) { Prefs.replyGuard = it; build() }
+            if (Prefs.replyGuard)
+                text("開著「全自動送出」時才有作用：AI 寫的回覆只要提到價錢、匯款帳號、連結，或答應保證、打折、退款，就不會自動送，改成擬稿給你看過再送，避免 AI 亂報價、亂承諾。你自己設定的關鍵字回覆不受影響。\n※ 如果你用「報價口氣」人設，帶價錢的回覆都會改成擬稿，這是正常的。", color = sub)
             switch("無障礙備援（通知回覆沒送成功時，自動開 LINE 對話打字送出）", Prefs.a11yFallback) { Prefs.a11yFallback = it; build() }
             if (Prefs.a11yFallback) {
                 val on = tw.local.lineai.core.LineA11y.isOn()
@@ -208,6 +217,7 @@ class MainActivity : Activity() {
                 button("清除「已回一次」紀錄") { Prefs.repliedContacts = emptySet(); toast("已清除"); build() }
             }
             switch("安全煞車（短時間回太多次自動切回擬稿，保護 LINE）", Prefs.safetyBrake) { Prefs.safetyBrake = it }
+            switch("防機器人互回（同一人 3 分鐘內自動回 5 次，或 AI 回得跟上一句一樣 → 改擬稿）", Prefs.loopGuard) { Prefs.loopGuard = it }
             field("黑名單（永不自動回，逗號分隔）", Prefs.blacklist.joinToString("，")) {
                 Prefs.blacklist = it.split('，', ',').map { s -> s.trim() }.filter { s -> s.isNotEmpty() }.toSet()
             }

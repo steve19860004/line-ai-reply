@@ -62,6 +62,24 @@ object Prefs {
         get() = sp.getBoolean("triage_local", true)
         set(v) = sp.edit().putBoolean("triage_local", v).apply()
 
+    // 交給你處理：抱怨、議價、退款、取消這類訊息不自動回，改通知本人
+    var handoffEnabled: Boolean
+        get() = sp.getBoolean("handoff_enabled", true)
+        set(v) = sp.edit().putBoolean("handoff_enabled", v).apply()
+    var handoffKeywords: String
+        get() = sp.getString("handoff_kw", DEFAULT_HANDOFF)!!
+        set(v) = sp.edit().putString("handoff_kw", v).apply()
+
+    // AI 回覆安全檢查：提到金額、匯款、連結、承諾的回覆一律改擬稿
+    var replyGuard: Boolean
+        get() = sp.getBoolean("reply_guard", true)
+        set(v) = sp.edit().putBoolean("reply_guard", v).apply()
+
+    // 防機器人互回：同一人短時間自動回太多次、或 AI 回得跟上一句一模一樣 → 改擬稿
+    var loopGuard: Boolean
+        get() = sp.getBoolean("loop_guard", true)
+        set(v) = sp.edit().putBoolean("loop_guard", v).apply()
+
     // 無障礙備援：通知回覆沒成功時，自動開 LINE 對話打字送出
     var a11yFallback: Boolean
         get() = sp.getBoolean("a11y_fallback", true)
@@ -179,6 +197,8 @@ object Prefs {
         put("blacklist", JSONArray(blacklist.toList())); put("useContext", useContext)
         put("aiMode", aiMode); put("localUrl", sp.getString("local_url", ""))
         put("triageEnabled", triageEnabled); put("triageLocal", triageLocal); put("a11yFallback", a11yFallback); put("shizukuBoost", shizukuBoost)
+        put("handoffEnabled", handoffEnabled); put("handoffKeywords", handoffKeywords)
+        put("replyGuard", replyGuard); put("loopGuard", loopGuard)
     }.toString(2)
 
     /** 從匯出的 JSON 還原設定；成功回 true。 */
@@ -218,8 +238,15 @@ object Prefs {
         if (o.has("triageLocal")) triageLocal = o.getBoolean("triageLocal")
         if (o.has("a11yFallback")) a11yFallback = o.getBoolean("a11yFallback")
         if (o.has("shizukuBoost")) shizukuBoost = o.getBoolean("shizukuBoost")
+        if (o.has("handoffEnabled")) handoffEnabled = o.getBoolean("handoffEnabled")
+        if (o.has("handoffKeywords")) handoffKeywords = o.getString("handoffKeywords")
+        if (o.has("replyGuard")) replyGuard = o.getBoolean("replyGuard")
+        if (o.has("loopGuard")) loopGuard = o.getBoolean("loopGuard")
         true
     } catch (_: Exception) { false }
+
+    const val DEFAULT_HANDOFF =
+        "太貴,便宜一點,算便宜,殺價,打折,折扣,退錢,退款,客訴,投訴,取消,賠償,消保,不滿意"
 
     const val DEFAULT_WELCOME =
         "您好～我是師傅的 AI 小幫手，先幫忙了解需求，師傅看到會親自回覆您。方便先給我地址和冷氣品牌型號嗎？"

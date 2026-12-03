@@ -13,4 +13,5 @@
     <boolean name="safety_brake" value="false" />
     <boolean name="use_context" value="false" />
     <boolean name="triage_enabled" value="true" />
+    <boolean name="loop_guard" value="false" />
 </map>
