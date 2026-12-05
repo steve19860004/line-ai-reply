@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">LINE AI 回覆</string>
-    <string name="a11y_desc">通知回覆沒送成功時，自動打開該 LINE 對話、填入 AI 回覆並按傳送。只讀取 LINE 的畫面，螢幕要亮著、沒鎖才會動作。</string>
+    <string name="a11y_desc">通知回覆沒送成功時，自動打開該 LINE 對話、填入 AI 回覆並按傳送。另外在你開著 LINE、系統不跳通知時，讀畫面上的新訊息補進訊息備份。只讀取 LINE 的畫面，螢幕要亮著、沒鎖才會動作。</string>
 </resources>

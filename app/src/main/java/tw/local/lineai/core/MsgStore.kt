@@ -30,6 +30,12 @@ object MsgStore {
         sp(ctx).edit().putString("list", out.toString()).apply()
     }
 
+    /** 畫面補抓用：最近 200 則裡已經有同一人同一句就不存（通知備份過的也算）。 */
+    fun addIfNew(ctx: Context, sender: String, text: String) {
+        if (recent(ctx, 200).any { it.sender == sender && it.text == text }) return
+        add(ctx, sender, text)
+    }
+
     fun recent(ctx: Context, n: Int): List<Item> {
         val arr = try { JSONArray(sp(ctx).getString("list", "[]")) } catch (_: Exception) { JSONArray() }
         val list = ArrayList<Item>()

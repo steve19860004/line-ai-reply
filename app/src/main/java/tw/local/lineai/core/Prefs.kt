@@ -15,6 +15,11 @@ object Prefs {
         get() = sp.getBoolean("enabled", false)
         set(v) = sp.edit().putBoolean("enabled", v).apply()
 
+    // LINE 開著時用無障礙讀畫面補抓訊息（通知不會跳的情況）
+    var screenBackup: Boolean
+        get() = sp.getBoolean("screen_backup", true)
+        set(v) = sp.edit().putBoolean("screen_backup", v).apply()
+
     // 把像冷氣報修的 LINE 訊息轉給「冷氣師傅助手」（tw.local.aircon）
     var forwardAircon: Boolean
         get() = sp.getBoolean("forward_aircon", false)
