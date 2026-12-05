@@ -262,6 +262,9 @@ class MainActivity : Activity() {
         // 7. 訊息備份／收回救回
         card("⑦ 訊息備份／收回救回") {
             text("自動存下每一則收到的文字訊息，對方「收回」後這裡仍看得到原文。常駐，不受總開關影響。", color = sub)
+            switch("讓冷氣師傅助手讀取報修訊息（只限有冷氣、清洗、漏水等字的訊息）", Prefs.forwardAircon) { Prefs.forwardAircon = it; build() }
+            if (Prefs.forwardAircon && !tw.local.lineai.core.AirconForward.installed(this@MainActivity))
+                text("※ 這支手機還沒裝「冷氣師傅助手」，裝好後才讀得到。", color = bad)
             button("重新整理") { build() }
             val msgs = tw.local.lineai.core.MsgStore.recent(this@MainActivity, 30)
             if (msgs.isEmpty()) text("（還沒有備份。收到 LINE 文字訊息後會自動出現。）", color = sub)

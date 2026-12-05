@@ -15,6 +15,11 @@ object Prefs {
         get() = sp.getBoolean("enabled", false)
         set(v) = sp.edit().putBoolean("enabled", v).apply()
 
+    // 把像冷氣報修的 LINE 訊息轉給「冷氣師傅助手」（tw.local.aircon）
+    var forwardAircon: Boolean
+        get() = sp.getBoolean("forward_aircon", false)
+        set(v) = sp.edit().putBoolean("forward_aircon", v).apply()
+
     // 模式：true = 全自動送出；false = 只擬稿待確認
     var autoSend: Boolean
         get() = sp.getBoolean("auto_send", false)
