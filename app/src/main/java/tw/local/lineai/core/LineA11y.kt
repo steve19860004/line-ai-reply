@@ -19,7 +19,22 @@ import android.view.accessibility.AccessibilityNodeInfo
  */
 class LineA11y : AccessibilityService() {
     override fun onServiceConnected() { instance = this; LineListener.log("無障礙備援已連線") }
-    override fun onAccessibilityEvent(e: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(e: AccessibilityEvent?) {
+        // 補抓：LINE 開著時讀畫面上的訊息補進訊息備份（通知不會跳的情況）
+        if (e == null || e.packageName?.toString() != LINE || !Prefs.screenBackup) return
+        if (synchronizedSending) return
+        readScreen(false)
+        // 畫面停下來 0.8 秒後再讀一次，避免最後一則剛好落在 1.5 秒限制內被漏掉
+        ui.removeCallbacks(settle)
+        ui.postDelayed(settle, 800)
+    }
+    private val ui = android.os.Handler(android.os.Looper.getMainLooper())
+    private val settle = Runnable { if (!synchronizedSending && Prefs.screenBackup) readScreen(true) }
+    private fun readScreen(force: Boolean) {
+        val r = rootInActiveWindow ?: return
+        if (r.packageName?.toString() != LINE) return
+        runCatching { ScreenBackup.scan(this, r, force) }
+    }
     override fun onInterrupt() {}
     override fun onUnbind(intent: Intent?): Boolean { instance = null; return super.onUnbind(intent) }
     override fun onDestroy() { instance = null; super.onDestroy() }
@@ -29,6 +44,7 @@ class LineA11y : AccessibilityService() {
 
     companion object {
         @Volatile var instance: LineA11y? = null
+        @Volatile var synchronizedSending = false  // 正在幫忙送訊息時不讀畫面
         fun isOn() = instance != null
         private const val LINE = "jp.naver.line.android"
         private val SEND_WORDS = setOf("傳送", "送出", "發送", "send", "送信", "发送")
@@ -40,6 +56,11 @@ class LineA11y : AccessibilityService() {
 
         /** 在背景執行緒呼叫（會等畫面，最多十幾秒）。 */
         fun send(title: String, text: String, open: PendingIntent?): Outcome = synchronized(lock) {
+            synchronizedSending = true
+            try { sendInner(title, text, open) } finally { synchronizedSending = false }
+        }
+
+        private fun sendInner(title: String, text: String, open: PendingIntent?): Outcome {
             val s = instance ?: return fail("無障礙服務沒開")
             if (!s.getSystemService(PowerManager::class.java).isInteractive) return fail("螢幕關著")
             if (s.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return fail("螢幕鎖著")
