@@ -11,12 +11,23 @@ class App : Application() {
         super.onCreate()
         app = this
         Prefs.init(this)
+        // 記下當掉的原因：下次打開 App 在 ① 顯示，方便回報（當掉會讓無障礙顯示「無法運作」）
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching {
+                val time = java.text.SimpleDateFormat("MM/dd HH:mm:ss", java.util.Locale.TAIWAN).format(java.util.Date())
+                Prefs.lastCrash = "$time（${t.name}）\n" + android.util.Log.getStackTraceString(e).take(1500)
+            }
+            prev?.uncaughtException(t, e)
+        }
     }
     companion object {
         lateinit var app: App; private set
         private val main = Handler(Looper.getMainLooper())
         private val pool = Executors.newFixedThreadPool(4)
         fun bg(block: () -> Unit) { pool.execute { runCatching(block) } }
-        fun ui(block: () -> Unit) { main.post(block) }
+        fun ui(block: () -> Unit) {
+            main.post { runCatching(block).onFailure { tw.local.lineai.core.LineListener.log("畫面處理出錯：${it.message?.take(60)}") } }
+        }
     }
 }

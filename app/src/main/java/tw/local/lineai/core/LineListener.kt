@@ -20,6 +20,7 @@ class LineListener : NotificationListenerService() {
         ensureChannel(this)
         if (Prefs.a11yFallback && Prefs.shizukuBoost) App.bg { Shz.ensureA11y(this) }
         log("通知監聽已連線")
+        KeepAlive.sync(this)
     }
     override fun onListenerDisconnected() { connected = false }
 

@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (notifAccessOn() && !LineListener.connected) rebindListener()  // 被系統停掉就自動叫回來
+        tw.local.lineai.core.KeepAlive.sync(this)
         build()
     }
 
@@ -67,6 +68,14 @@ class MainActivity : Activity() {
                 runCatching { startActivity(i) }.onFailure {
                     startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
                 }
+            }
+            switch("常駐保護（通知列常駐一個小圖示，避免系統在背景把自動回覆停掉；小米／vivo 建議開）", Prefs.keepAlive) {
+                Prefs.keepAlive = it; tw.local.lineai.core.KeepAlive.sync(this@MainActivity)
+            }
+            val crash = Prefs.lastCrash
+            if (crash.isNotEmpty()) {
+                text("⚠️ 上次當掉的紀錄（請截圖回報）：\n$crash", color = bad)
+                button("清除當掉紀錄") { Prefs.lastCrash = ""; build() }
             }
             if (isXiaomi()) {
                 text("小米／紅米／POCO（HyperOS、MIUI）還要開這幾個，否則背景會被停掉、懸浮窗跳不出來：", bold = true)
@@ -279,6 +288,7 @@ class MainActivity : Activity() {
             switch("啟用 LINE AI 回覆", Prefs.enabled) { on ->
                 if (on && !notifAccessOn()) { toast("請先開啟通知讀取權限"); Prefs.enabled = false; build(); return@switch }
                 Prefs.enabled = on
+                tw.local.lineai.core.KeepAlive.sync(this@MainActivity)
             }
             text(
                 if (Prefs.enabled && listenerOk) "運作中：" + (if (Prefs.autoSend) "全自動送出" else "擬稿待確認")

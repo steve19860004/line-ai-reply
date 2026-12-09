@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
@@ -30,6 +31,15 @@
         <!-- 本機 AI 用 GPU 加速時需要（沒有也能改用 CPU） -->
         <uses-native-library android:name="libvndksupport.so" android:required="false" />
         <uses-native-library android:name="libOpenCL.so" android:required="false" />
+
+        <!-- 常駐保護：避免小米／vivo 在背景把通知監聽、無障礙停掉 -->
+        <service
+            android:name=".core.KeepAlive"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="讓 LINE 自動回覆的通知監聽與無障礙服務在背景持續運作" />
+        </service>
 
         <service
             android:name=".core.LineA11y"
