@@ -78,7 +78,7 @@ class LineListener : NotificationListenerService() {
         if (intendAuto) autoPending[msgKey] = System.currentTimeMillis()
 
         val key = sbn.key ?: title
-        if (text == lastSentReply[key] || text == lastSentByTitle[title]) {
+        if (text == lastSentReply[key] || text == lastSentByTitle[title] || wasSentRecently(title, text)) {
             pendingConfirm[title]?.let { if (it.text == text) it.latch.countDown() }  // LINE 已把回覆更新進通知＝真的送出了
             log("「$title」是剛送出的回覆（回聲），略過"); return
         }
@@ -92,7 +92,8 @@ class LineListener : NotificationListenerService() {
         }
         lastHandled[key] = Handled(text, msgTime, now0)
         val now = System.currentTimeMillis()
-        if (now - (lastReplyAt[key] ?: 0) < Prefs.delaySec * 1000L) { log("「$title」間隔太短，略過"); return }
+        // 客人連續傳好幾句：不要丟掉後面那句，等間隔到了再處理
+        val waitMore = (Prefs.delaySec * 1000L - (now - (lastReplyAt[key] ?: 0))).coerceAtLeast(0L)
 
         // 同一則訊息 LINE 常發兩個通知（有鈕／沒鈕）：合併成一次處理，只問一次 AI，
         // 回覆鈕記下來給處理中的那一個用（不管哪個先到都能自動送出）
@@ -115,7 +116,7 @@ class LineListener : NotificationListenerService() {
 
         log("收到「$title」：$text → 處理中…")
         App.bg {
-            try { Thread.sleep(Prefs.delaySec * 1000L) } catch (_: Exception) {}
+            try { Thread.sleep(Prefs.delaySec * 1000L + waitMore) } catch (_: Exception) {}
             if (!Prefs.enabled) return@bg
 
             // 交給你處理：抱怨、議價、退款、取消這類，不自動回，改通知本人（最優先，外出模式也一樣）
@@ -196,6 +197,7 @@ class LineListener : NotificationListenerService() {
                 // 先記住要送的內容：LINE 送出後會把這句更新到通知（回聲），用來確認真的有送到
                 lastSentReply[key] = ans
                 lastSentByTitle[title] = ans
+                rememberSent(title, ans)
                 var confirmed = false
                 var via = ""
                 var why = ""
@@ -431,6 +433,17 @@ class LineListener : NotificationListenerService() {
         private val lastReplyAt = ConcurrentHashMap<String, Long>()
         private val lastSentReply = ConcurrentHashMap<String, String>()  // 每個通知最後一次自動送出的內容
         private val lastSentByTitle = ConcurrentHashMap<String, String>()  // 每個對話（名稱）最後一次自動送出的內容
+        // 每個對話最近送出的幾句（10 分鐘內）：LINE 回聲晚到、中間又送了別句時，還是認得出是自己的回覆
+        private val sentRecent = ConcurrentHashMap<String, java.util.concurrent.ConcurrentLinkedDeque<Pair<String, Long>>>()
+        private fun rememberSent(title: String, text: String) {
+            val q = sentRecent.getOrPut(title) { java.util.concurrent.ConcurrentLinkedDeque() }
+            q.addFirst(text to System.currentTimeMillis())
+            while (q.size > 10) q.pollLast()
+        }
+        private fun wasSentRecently(title: String, text: String): Boolean {
+            val since = System.currentTimeMillis() - 600_000L
+            return sentRecent[title]?.any { it.first == text && it.second >= since } == true
+        }
         private val replyTimes = java.util.concurrent.ConcurrentLinkedDeque<Long>()  // E：自動送出時間戳
         private const val BRAKE_MAX = 6  // 60 秒內自動送出超過此數 → 觸發安全煞車
         const val CHANNEL_URGENT = "lineai_urgent"
