@@ -106,7 +106,12 @@ object Overlay {
 
             wm = ctx.getSystemService(WindowManager::class.java)
             view = card
-            runCatching { wm?.addView(card, lp) }
+            runCatching { wm?.addView(card, lp) }.onFailure {
+                // 小米／vivo 有時權限顯示已開，系統還是擋掉懸浮窗 → 改用通知，草稿不會不見
+                view = null
+                LineListener.log("⚠️ 懸浮窗被系統擋住（${it.message?.take(40)}），改用通知擬稿")
+                if (!test) LineListener.postDraft(ctx, sender, draft, action, openIntent)
+            }
         }
     }
 }

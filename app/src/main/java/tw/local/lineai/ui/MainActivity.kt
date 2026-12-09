@@ -30,7 +30,11 @@ class MainActivity : Activity() {
         scroll.addView(root); setContentView(scroll)
     }
 
-    override fun onResume() { super.onResume(); build() }
+    override fun onResume() {
+        super.onResume()
+        if (notifAccessOn() && !LineListener.connected) rebindListener()  // 被系統停掉就自動叫回來
+        build()
+    }
 
     private fun build() {
         root.removeAllViews()
@@ -44,8 +48,38 @@ class MainActivity : Activity() {
             button(if (ok) "重新設定通知讀取" else "前往開啟通知讀取", primary = !ok) {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             }
-            if (Build.VERSION.SDK_INT >= 33) button("允許本 App 發通知（擬稿用）") {
-                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+            if (ok) {
+                // 權限開著但服務被系統殺掉（小米、vivo 常見）：開關看起來是開的，其實收不到 LINE 通知
+                val live = LineListener.connected
+                text(if (live) "通知監聽：運作中 ✓" else "通知監聽：被系統停掉了 ✗（收不到 LINE 通知）", color = if (live) sub else bad)
+                if (!live) button("重新連線通知監聽", primary = true) { rebindListener(); toast("已要求重新連線，幾秒後回來看狀態"); }
+            }
+            val nmOk = getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
+            text(if (nmOk) "本 App 發通知：允許 ✓" else "本 App 發通知：被關掉 ✗（草稿通知跳不出來）", color = if (nmOk) sub else bad)
+            if (!nmOk && Build.VERSION.SDK_INT >= 33) button("允許本 App 發通知", primary = true) {
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7002)
+            }
+            button("草稿通知設定（打開「懸浮通知」「鎖定畫面」）") {
+                LineListener.ensureChannel(this@MainActivity)
+                val i = if (Build.VERSION.SDK_INT >= 26) Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName).putExtra(Settings.EXTRA_CHANNEL_ID, LineListener.CHANNEL)
+                else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                runCatching { startActivity(i) }.onFailure {
+                    startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                }
+            }
+            if (isXiaomi()) {
+                text("小米／紅米／POCO（HyperOS、MIUI）還要開這幾個，否則背景會被停掉、懸浮窗跳不出來：", bold = true)
+                text("1. 自啟動：打開\n2. 省電策略：無限制\n3. 其他權限：「顯示懸浮窗」「背景彈出介面」「鎖定畫面顯示」都允許\n4. 草稿通知設定：打開「懸浮通知」\n5. 多工畫面把本 App 往下拉「鎖定」，清理背景時才不會被關", color = sub)
+                button("開自啟動") { openMiui("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity") }
+                button("其他權限（懸浮窗、背景彈出）") {
+                    runCatching {
+                        startActivity(Intent("miui.intent.action.APP_PERM_EDITOR")
+                            .setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
+                            .putExtra("extra_pkgname", packageName))
+                    }.onFailure { openAppDetails() }
+                }
+                button("省電策略（App 資訊 → 省電策略 → 無限制）") { openAppDetails() }
             }
         }
 
@@ -331,6 +365,28 @@ class MainActivity : Activity() {
 
     private fun prefsModelRaw(): String =
         getSharedPreferences("lineai", MODE_PRIVATE).getString("model", "") ?: ""
+
+    private fun isXiaomi() = Build.MANUFACTURER.lowercase().let { it.contains("xiaomi") || it.contains("redmi") || it.contains("poco") }
+
+    private fun openAppDetails() = runCatching {
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName")))
+    }
+
+    private fun openMiui(pkg: String, cls: String) {
+        runCatching { startActivity(Intent().setClassName(pkg, cls)) }.onFailure { openAppDetails(); toast("找不到這個設定頁，請在 App 資訊裡找") }
+    }
+
+    private fun rebindListener() {
+        if (Build.VERSION.SDK_INT >= 24) runCatching {
+            android.service.notification.NotificationListenerService.requestRebind(
+                android.content.ComponentName(this, LineListener::class.java))
+        }
+    }
+
+    override fun onRequestPermissionsResult(req: Int, perms: Array<out String>, res: IntArray) {
+        super.onRequestPermissionsResult(req, perms, res)
+        build()
+    }
 
     private fun notifAccessOn(): Boolean {
         val flat = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: return false
