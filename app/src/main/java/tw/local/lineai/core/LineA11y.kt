@@ -79,18 +79,33 @@ class LineA11y : AccessibilityService() {
             var edit: AccessibilityNodeInfo? = null
             var root: AccessibilityNodeInfo? = null
             var sawLine = false
-            val until = now() + 8000
+            var tappedRow = false
+            val start = now()
+            var until = start + 8000
             while (now() < until) {
                 nap(300)
                 val r = s.rootInActiveWindow ?: continue
                 if (r.packageName?.toString() != LINE) continue
                 sawLine = true
-                val e = findEdit(r) ?: continue
-                if (!hasExact(r, title)) continue
+                val e = findEdit(r)
+                if (e == null) {
+                    // 沒有回覆鈕的通知，點下去常常只開到「聊天列表」而不是對話：
+                    // 等 2 秒還不是對話畫面，就在列表裡找名字完全一樣的那一列點進去（只點一次）
+                    if (!tappedRow && now() - start > 2000) {
+                        val row = findRow(s, r, title)
+                        if (row != null && click(row)) { tappedRow = true; until = now() + 6000 }
+                    }
+                    continue
+                }
+                if (!hasTitle(s, r, title)) continue
                 root = r; edit = e; break
             }
             if (edit == null || root == null)
-                return fail(if (sawLine) "LINE 畫面上找不到「$title」的對話（為安全不送）" else "等不到 LINE 對話畫面")
+                return fail(when {
+                    !sawLine -> "等不到 LINE 對話畫面"
+                    tappedRow -> "從聊天列表點進「$title」後，還是確認不了是同一個對話（為安全不送）"
+                    else -> "LINE 畫面上找不到「$title」的對話（為安全不送）"
+                })
 
             // 3. 這句其實已經在對話裡了（通知回覆有送到，只是 LINE 沒回報）→ 不重送
             if (visibleOutside(root, text)) { s.performGlobalAction(GLOBAL_ACTION_BACK); return Outcome(Result.ALREADY) }
@@ -145,9 +160,34 @@ class LineA11y : AccessibilityService() {
         private fun findEdit(r: AccessibilityNodeInfo) =
             walk(r) { it.isEditable && it.isVisibleToUser }
 
-        private fun hasExact(r: AccessibilityNodeInfo, title: String) = walk(r) {
-            !it.isEditable && (it.text?.toString()?.trim() == title || it.contentDescription?.toString()?.trim() == title)
-        } != null
+        /** 去掉群組人數「(12)」這類尾巴。 */
+        private fun clean(t: CharSequence?) = t?.toString()?.trim()?.replace(Regex("""\s*[（(]\d+[)）]$"""), "")?.trim().orEmpty()
+
+        /**
+         * 確認這個對話是同一個人：畫面上有完全同名的文字；
+         * 或畫面最上方（標題列）的文字去掉人數後跟名字一樣，或以名字開頭（LINE 有時在標題後面加東西）。
+         */
+        private fun hasTitle(s: LineA11y, r: AccessibilityNodeInfo, title: String): Boolean {
+            val h = s.resources.displayMetrics.heightPixels
+            return walk(r) {
+                if (it.isEditable) return@walk false
+                val t = clean(it.text); val d = clean(it.contentDescription)
+                if (t == title || d == title) return@walk true
+                val b = Rect().also { x -> it.getBoundsInScreen(x) }
+                b.top < h * 0.15 && it.isVisibleToUser && title.length >= 2 && (t.startsWith(title) || d.startsWith(title))
+            } != null
+        }
+
+        /** 聊天列表裡名字完全一樣的那一列（不含最上面的標題列、搜尋列）。 */
+        private fun findRow(s: LineA11y, r: AccessibilityNodeInfo, title: String): AccessibilityNodeInfo? {
+            val h = s.resources.displayMetrics.heightPixels
+            return walk(r) {
+                if (it.isEditable || !it.isVisibleToUser) return@walk false
+                if (clean(it.text) != title && clean(it.contentDescription) != title) return@walk false
+                val b = Rect().also { x -> it.getBoundsInScreen(x) }
+                b.top > h * 0.12
+            }
+        }
 
         private fun visibleOutside(r: AccessibilityNodeInfo, text: String) = walk(r) {
             !it.isEditable && it.isVisibleToUser && it.text?.toString()?.trim() == text.trim()
