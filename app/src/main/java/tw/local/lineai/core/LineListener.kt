@@ -26,7 +26,14 @@ class LineListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val pkg = sbn.packageName ?: return
         if (pkg == packageName) return  // 忽略本 App 自己發的通知
-        if (pkg != LINE_PKG) { if (Prefs.enabled) log("· 通知來源：$pkg"); return }
+        if (pkg != LINE_PKG) {
+            // 其他 App 的通知：同一個 App 10 分鐘只記一次，免得把紀錄洗掉（例如通話錄音一直跳通知）
+            if (Prefs.enabled) {
+                val t = System.currentTimeMillis()
+                if (t - (otherPkgAt[pkg] ?: 0L) > 600_000L) { otherPkgAt[pkg] = t; log("· 其他 App 的通知（不處理）：$pkg") }
+            }
+            return
+        }
 
         val n = sbn.notification ?: return
         val ex = n.extras
@@ -138,7 +145,7 @@ class LineListener : NotificationListenerService() {
                         // 智慧過濾：先在手機上判斷要不要回，不用回的就不送 AI（省額度）
                         val v = Triage.judge(this, text, urgentHit)
                         if (v.by.isNotEmpty() && v.label.isNotEmpty())
-                            log("「$title」分類：${v.label}（${v.by}）")
+                            log("「$title」「${text.take(20)}」分類：${v.label}（${v.by}）→ ${if (v.handoff) "交給你" else if (v.skip) "不回" else "要回"}")
                         if (v.handoff) {
                             postHandoff(this, title, text, "${v.by}判斷：${v.label}", open0(msgKey, openIntent))
                             return@bg
@@ -448,10 +455,12 @@ class LineListener : NotificationListenerService() {
         // 最近事件（除錯用）
         val events = java.util.concurrent.ConcurrentLinkedDeque<String>()
         private val tf = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+        private val otherPkgAt = ConcurrentHashMap<String, Long>()
+
         fun log(s: String) {
             events.addFirst(tf.format(java.util.Date()) + "  " + s)
             android.util.Log.i("LINEAI", s)
-            while (events.size > 50) events.pollLast()
+            while (events.size > 100) events.pollLast()
         }
 
         // 擬稿模式：暫存通知自帶的回覆動作，等使用者按「送出」再觸發
