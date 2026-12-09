@@ -15,6 +15,16 @@ object Prefs {
         get() = sp.getBoolean("enabled", false)
         set(v) = sp.edit().putBoolean("enabled", v).apply()
 
+    // 常駐保護（小米／vivo 等預設開）
+    var keepAlive: Boolean
+        get() = sp.getBoolean("keep_alive", KeepAlive.isVendorStrict())
+        set(v) = sp.edit().putBoolean("keep_alive", v).apply()
+
+    // 上次當掉的原因（給使用者截圖回報）
+    var lastCrash: String
+        get() = sp.getString("last_crash", "") ?: ""
+        set(v) { sp.edit().putString("last_crash", v).commit() }
+
     // LINE 開著時用無障礙讀畫面補抓訊息（通知不會跳的情況）
     var screenBackup: Boolean
         get() = sp.getBoolean("screen_backup", true)
