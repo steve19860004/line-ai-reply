@@ -120,10 +120,17 @@ class LineListener : NotificationListenerService() {
             try { Thread.sleep(Prefs.delaySec * 1000L + waitMore) } catch (_: Exception) {}
             if (!Prefs.enabled) return@bg
 
-            // 交給你處理：抱怨、議價、退款、取消這類，不自動回，改通知本人（最優先，外出模式也一樣）
+            // 安靜期：已經轉真人的對話，AI 先不插話（你在接手）
+            Prefs.mutedMap()[title]?.let { until ->
+                val left = ((until - System.currentTimeMillis()) / 60_000L + 1).coerceAtLeast(1)
+                log("「$title」真人接手中（還有約 $left 分鐘），AI 不插話"); return@bg
+            }
+
+            // 交給你處理：找真人、抱怨、議價、退款、取消這類，不自動回，改通知本人（最優先，外出模式也一樣）
+            var ackText: String? = null
             Triage.handoffKeyword(text)?.let { kw ->
                 postHandoff(this, title, text, "關鍵字「$kw」", open0(msgKey, openIntent))
-                return@bg
+                ackText = handoffAckOrNull() ?: return@bg
             }
 
             // 新朋友歡迎語：第一次遇到這個對話 → 先回歡迎語（之後正常流程）
@@ -131,6 +138,8 @@ class LineListener : NotificationListenerService() {
             if (isNew) Prefs.knownContacts = Prefs.knownContacts + title
             var fromAi = false  // 這次回覆是不是 AI 寫的（只有 AI 寫的才做安全檢查）
             val base: String = when {
+                // 轉真人：先回客人一句「已通知師傅」
+                ackText != null -> { log("「$title」轉真人 → 先回「$ackText」"); ackText!! }
                 // 外出/忙碌模式最優先：一律回固定訊息
                 Prefs.awayEnabled && Prefs.awayText.isNotBlank() -> {
                     log("外出模式 →「${Prefs.awayText}」"); Prefs.awayText
@@ -143,14 +152,16 @@ class LineListener : NotificationListenerService() {
                     val kw = matchKeyword(text)
                     if (kw != null && Prefs.keywordSkipAi) {
                         log("關鍵字命中 →「$kw」"); kw
-                    } else {
+                    } else run h@{
                         // 智慧過濾：先在手機上判斷要不要回，不用回的就不送 AI（省額度）
                         val v = Triage.judge(this, text, urgentHit)
                         if (v.by.isNotEmpty() && v.label.isNotEmpty())
                             log("「$title」「${text.take(20)}」分類：${v.label}（${v.by}）→ ${if (v.handoff) "交給你" else if (v.skip) "不回" else "要回"}")
                         if (v.handoff) {
                             postHandoff(this, title, text, "${v.by}判斷：${v.label}", open0(msgKey, openIntent))
-                            return@bg
+                            val ack = handoffAckOrNull() ?: return@bg
+                            log("「$title」轉真人 → 先回「$ack」")
+                            return@h ack
                         }
                         if (v.skip) {
                             if (kw != null) { log("過濾判斷不用回，但有關鍵字 →「$kw」") }
@@ -365,6 +376,9 @@ class LineListener : NotificationListenerService() {
         return System.currentTimeMillis() - t < MSG_DEDUP_MS
     }
 
+    private fun handoffAckOrNull(): String? =
+        if (Prefs.handoffAck && Prefs.handoffAckText.isNotBlank()) Prefs.handoffAckText else null
+
     private fun open0(msgKey: String, own: PendingIntent?): PendingIntent? = own ?: openByMsg[msgKey]
 
     /** 防互回：最近 LOOP_WINDOW_MS 內自動回這個人的次數。 */
@@ -384,11 +398,20 @@ class LineListener : NotificationListenerService() {
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("🙋 請親自回覆：$sender")
             .setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText("$text\n\n（$why，AI 沒有自動回）"))
             .setAutoCancel(true)
+        val mins = Prefs.handoffMinutes
+        val quiet = if (mins > 0) { Prefs.mute(sender, mins); "，AI 對他先安靜 $mins 分鐘" } else ""
+        b.setStyle(Notification.BigTextStyle().bigText("$text\n\n（$why，AI 沒有自動回$quiet）"))
+        if (mins > 0) {
+            val nid = 910000 + (sender.hashCode() and 0xffff)
+            val resume = PendingIntent.getBroadcast(ctx, nid,
+                Intent(ctx, ReplyReceiver::class.java).setAction("unmute").putExtra("title", sender).putExtra("nid", nid),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            b.addAction(Notification.Action.Builder(null, "我回完了，恢復 AI", resume).build())
+        }
         if (open != null) b.setContentIntent(open)
         nm.notify(910000 + (sender.hashCode() and 0xffff), b.build())
-        log("🙋「$sender」要你親自處理（$why），不自動回")
+        log("🙋「$sender」要你親自處理（$why），不自動回$quiet")
     }
 
     /** E：最近 60 秒內自動送出的次數。 */
