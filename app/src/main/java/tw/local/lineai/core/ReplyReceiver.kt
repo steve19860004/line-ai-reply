@@ -8,6 +8,14 @@ import android.content.Intent
 /** 擬稿通知上的「送出／略過」由此處理。 */
 class ReplyReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
+        if (intent.action == "unmute") {
+            val t = intent.getStringExtra("title") ?: return
+            Prefs.unmute(t)
+            LineListener.log("「$t」已恢復 AI 自動回覆")
+            ctx.getSystemService(NotificationManager::class.java).cancel(intent.getIntExtra("nid", 0))
+            android.widget.Toast.makeText(ctx, "「$t」已恢復 AI 自動回覆", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         val id = intent.getIntExtra("id", -1)
         if (id < 0) return
         val action = LineListener.heldActions.remove(id)

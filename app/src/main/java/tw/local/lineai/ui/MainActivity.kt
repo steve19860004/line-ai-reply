@@ -187,10 +187,22 @@ class MainActivity : Activity() {
                 switch("用本機模型先判斷要不要回（需先下載本機模型）", Prefs.triageLocal) { Prefs.triageLocal = it }
                 text("例如「好」「謝謝」「收到」、純貼圖表情、廣告會直接略過；有急件關鍵字或關鍵字規則的一律照常處理。拿不準時一律會回。", color = sub)
             }
-            switch("🙋 交給我處理（抱怨、殺價、退款、取消不自動回，改通知你）", Prefs.handoffEnabled) { Prefs.handoffEnabled = it; build() }
+            switch("🙋 交給我處理（找真人、抱怨、殺價、退款、取消不自動回，改通知你）", Prefs.handoffEnabled) { Prefs.handoffEnabled = it; build() }
             if (Prefs.handoffEnabled) {
                 field("交給我的關鍵字（逗號分隔）", Prefs.handoffKeywords, lines = 2) { Prefs.handoffKeywords = it }
                 button("還原預設關鍵字") { Prefs.handoffKeywords = Prefs.DEFAULT_HANDOFF; toast("已還原"); build() }
+                switch("轉真人時先回客人一句（例：已通知師傅本人）", Prefs.handoffAck) { Prefs.handoffAck = it; build() }
+                if (Prefs.handoffAck)
+                    field("先回客人的話", Prefs.handoffAckText, lines = 2) { Prefs.handoffAckText = it }
+                field("安靜期：轉真人後 AI 對這個人先安靜幾分鐘（0＝不安靜）", Prefs.handoffMinutes.toString(), number = true) {
+                    Prefs.handoffMinutes = it.toIntOrNull()?.coerceIn(0, 1440) ?: 30
+                }
+                val muted = Prefs.mutedMap()
+                if (muted.isNotEmpty()) {
+                    val now = System.currentTimeMillis()
+                    text("真人接手中（AI 安靜）：" + muted.entries.joinToString("、") { "${it.key}（剩 ${(it.value - now) / 60000 + 1} 分）" }, color = sub)
+                    button("全部恢復 AI") { Prefs.unmuteAll(); toast("已全部恢復"); build() }
+                }
                 text("訊息裡有這些字，AI 就不碰，直接跳「🙋 請親自回覆」通知給你（外出模式也一樣）。有下載本機模型時，本機模型也會幫忙認出抱怨、議價這類訊息。", color = sub)
             }
             switch("🛡️ AI 回覆安全檢查（提到金額、匯款、連結、保證、打折的回覆改成擬稿）", Prefs.replyGuard) { Prefs.replyGuard = it; build() }

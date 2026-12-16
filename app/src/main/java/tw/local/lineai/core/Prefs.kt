@@ -89,6 +89,30 @@ object Prefs {
     var handoffKeywords: String
         get() = sp.getString("handoff_kw", DEFAULT_HANDOFF)!!
         set(v) = sp.edit().putString("handoff_kw", v).apply()
+    // 轉真人後先回客人一句（真的有通知你才這樣說）
+    var handoffAck: Boolean
+        get() = sp.getBoolean("handoff_ack", true)
+        set(v) = sp.edit().putBoolean("handoff_ack", v).apply()
+    var handoffAckText: String
+        get() = sp.getString("handoff_ack_text", DEFAULT_HANDOFF_ACK)!!
+        set(v) = sp.edit().putString("handoff_ack_text", v).apply()
+    // 安靜期：轉真人後，AI 對這個人先安靜幾分鐘（0＝不安靜）
+    var handoffMinutes: Int
+        get() = sp.getInt("handoff_min", 30)
+        set(v) = sp.edit().putInt("handoff_min", v).apply()
+
+    /** 安靜中的對話：名稱 → 安靜到幾點（毫秒）。存在手機裡，App 被系統重開也還在。 */
+    fun mutedMap(): Map<String, Long> = runCatching {
+        val o = JSONObject(sp.getString("muted", "{}")!!)
+        val now = System.currentTimeMillis()
+        o.keys().asSequence().associateWith { o.getLong(it) }.filterValues { it > now }
+    }.getOrDefault(emptyMap())
+    private fun saveMuted(m: Map<String, Long>) =
+        sp.edit().putString("muted", JSONObject(m as Map<*, *>).toString()).apply()
+    fun mute(title: String, minutes: Int) =
+        saveMuted(mutedMap() + (title to System.currentTimeMillis() + minutes * 60_000L))
+    fun unmute(title: String) = saveMuted(mutedMap() - title)
+    fun unmuteAll() = saveMuted(emptyMap())
 
     // AI 回覆安全檢查：提到金額、匯款、連結、承諾的回覆一律改擬稿
     var replyGuard: Boolean
@@ -218,6 +242,7 @@ object Prefs {
         put("aiMode", aiMode); put("localUrl", sp.getString("local_url", ""))
         put("triageEnabled", triageEnabled); put("triageLocal", triageLocal); put("a11yFallback", a11yFallback); put("shizukuBoost", shizukuBoost)
         put("handoffEnabled", handoffEnabled); put("handoffKeywords", handoffKeywords)
+        put("handoffAck", handoffAck); put("handoffAckText", handoffAckText); put("handoffMinutes", handoffMinutes)
         put("replyGuard", replyGuard); put("loopGuard", loopGuard)
     }.toString(2)
 
@@ -260,13 +285,19 @@ object Prefs {
         if (o.has("shizukuBoost")) shizukuBoost = o.getBoolean("shizukuBoost")
         if (o.has("handoffEnabled")) handoffEnabled = o.getBoolean("handoffEnabled")
         if (o.has("handoffKeywords")) handoffKeywords = o.getString("handoffKeywords")
+        if (o.has("handoffAck")) handoffAck = o.getBoolean("handoffAck")
+        if (o.has("handoffAckText")) handoffAckText = o.getString("handoffAckText")
+        if (o.has("handoffMinutes")) handoffMinutes = o.getInt("handoffMinutes")
         if (o.has("replyGuard")) replyGuard = o.getBoolean("replyGuard")
         if (o.has("loopGuard")) loopGuard = o.getBoolean("loopGuard")
         true
     } catch (_: Exception) { false }
 
     const val DEFAULT_HANDOFF =
-        "太貴,便宜一點,算便宜,殺價,打折,折扣,退錢,退款,客訴,投訴,取消,賠償,消保,不滿意"
+        "真人,專人,找老闆,太貴,便宜一點,算便宜,殺價,打折,折扣,退錢,退款,客訴,投訴,取消,賠償,消保,不滿意"
+
+    const val DEFAULT_HANDOFF_ACK =
+        "好的，已經通知師傅本人，請稍等一下，會親自回覆您🙏"
 
     const val DEFAULT_WELCOME =
         "您好～我是師傅的 AI 小幫手，先幫忙了解需求，師傅看到會親自回覆您。方便先給我地址和冷氣品牌型號嗎？"
