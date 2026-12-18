@@ -100,8 +100,11 @@ class MainActivity : Activity() {
             field("模型（留空用預設：${if (Prefs.provider == "gemini") "gemini-3.5-flash-lite" else "gpt-4o-mini"}）", prefsModelRaw()) { Prefs.model = it.trim() }
             if (Prefs.provider == "openai")
                 field("OpenAI 相容端點", Prefs.endpoint) { Prefs.endpoint = it.trim() }
+            val ind = tw.local.lineai.core.IndustryTemplates.find(Prefs.industry)
+            text(if (ind != null) "行業範本：${ind.name}" else "還沒選行業範本：第一次使用建議先選一個，會自動帶入人設、歡迎語和要問客人的資料。", color = if (ind != null) sub else bad)
+            button("🏷️ 選行業範本", primary = ind == null) { pickIndustry() }
             field("語氣／人設（給 AI 的指示）", Prefs.persona, lines = 4) { Prefs.persona = it }
-            button("套用人設範例") { pickPersonaTemplate() }
+            button("套用人設範例（只換口氣）") { pickPersonaTemplate() }
             button("用 AI 幫我產生人設") { generatePersona() }
             switch("AI 參考前後文（讀這位客人先前訊息，回得更連貫）", Prefs.useContext) { Prefs.useContext = it }
             button("匯入 LINE 聊天記錄當前後文") { importChat() }
@@ -140,7 +143,7 @@ class MainActivity : Activity() {
                             val t0 = System.currentTimeMillis()
                             val r = runCatching {
                                 tw.local.lineai.core.LocalLlm.generate(this@MainActivity,
-                                    Prefs.persona + "\n一律使用繁體中文，只輸出要傳給對方的那句話。", "在嗎？冷氣不冷可以來看嗎", 200)
+                                    Prefs.persona + "\n一律使用繁體中文，只輸出要傳給對方的那句話。", testSample(), 200)
                             }
                             val sec = (System.currentTimeMillis() - t0) / 1000.0
                             App.ui { showText("本機測試（${"%.1f".format(sec)} 秒・${tw.local.lineai.core.LocalLlm.backendName}）",
@@ -191,7 +194,7 @@ class MainActivity : Activity() {
             if (Prefs.handoffEnabled) {
                 field("交給我的關鍵字（逗號分隔）", Prefs.handoffKeywords, lines = 2) { Prefs.handoffKeywords = it }
                 button("還原預設關鍵字") { Prefs.handoffKeywords = Prefs.DEFAULT_HANDOFF; toast("已還原"); build() }
-                switch("轉真人時先回客人一句（例：已通知師傅本人）", Prefs.handoffAck) { Prefs.handoffAck = it; build() }
+                switch("轉真人時先回客人一句（例：已通知本人）", Prefs.handoffAck) { Prefs.handoffAck = it; build() }
                 if (Prefs.handoffAck)
                     field("先回客人的話", Prefs.handoffAckText, lines = 2) { Prefs.handoffAckText = it }
                 field("安靜期：轉真人後 AI 對這個人先安靜幾分鐘（0＝不安靜）", Prefs.handoffMinutes.toString(), number = true) {
@@ -321,9 +324,6 @@ class MainActivity : Activity() {
             switch("LINE 開著時也備份（讀畫面補抓，系統沒跳通知也收得到）", Prefs.screenBackup) { Prefs.screenBackup = it; build() }
             if (Prefs.screenBackup && !tw.local.lineai.core.LineA11y.isOn())
                 text("※ 要先在 ③ 打開「無障礙備援」，補抓才會動作。", color = bad)
-            switch("讓冷氣師傅助手讀取報修訊息（只限有冷氣、清洗、漏水等字的訊息）", Prefs.forwardAircon) { Prefs.forwardAircon = it; build() }
-            if (Prefs.forwardAircon && !tw.local.lineai.core.AirconForward.installed(this@MainActivity))
-                text("※ 這支手機還沒裝「冷氣師傅助手」，裝好後才讀得到。", color = bad)
             button("重新整理") { build() }
             val msgs = tw.local.lineai.core.MsgStore.recent(this@MainActivity, 30)
             if (msgs.isEmpty()) text("（還沒有備份。收到 LINE 文字訊息後會自動出現。）", color = sub)
@@ -347,6 +347,33 @@ class MainActivity : Activity() {
             val evs = LineListener.events.toList()
             if (evs.isEmpty()) text("（還沒有事件。請白名單的人傳一句 LINE，再回來按重新整理。）", color = sub)
             else for (e in evs.take(50)) text(e, color = sub)
+        }
+
+        // 連接其他 App
+        card("🔗 連接其他 App") {
+            text("讓你信任的 App 讀取「符合它關鍵字」的 LINE 訊息，例如冷氣師傅助手自動收報修、預約 App 自動收預約。只有你打開開關的 App 讀得到，而且只讀得到含關鍵字的訊息。", color = sub)
+            val ps = tw.local.lineai.core.Partners.load(this@MainActivity)
+            for (p in ps) {
+                val inst = tw.local.lineai.core.Partners.installed(this@MainActivity, p.pkg)
+                switch("允許「${p.name}」讀取訊息", p.enabled) { on ->
+                    tw.local.lineai.core.Partners.update(this@MainActivity, p.pkg) { it.copy(enabled = on) }; build()
+                }
+                when {
+                    inst -> text("✅ 已安裝（${p.pkg}）", color = sub)
+                    p.preset -> text("※ 這支手機沒偵測到「${p.name}」（${p.pkg}），裝好後才讀得到", color = bad)
+                    else -> text("套件名稱：${p.pkg}（系統不讓本 App 確認它有沒有安裝，不影響讀取）", color = sub)
+                }
+                field("「${p.name}」讀得到的關鍵字（逗號分隔；填 * ＝全部訊息）", p.keywords, lines = 2) { v ->
+                    tw.local.lineai.core.Partners.update(this@MainActivity, p.pkg) { it.copy(keywords = v) }
+                }
+                if (p.preset && p.pkg == tw.local.lineai.core.Partners.AIRCON)
+                    button("還原冷氣師傅助手的預設關鍵字") {
+                        tw.local.lineai.core.Partners.update(this@MainActivity, p.pkg) { it.copy(keywords = tw.local.lineai.core.Partners.AIRCON_KW) }; toast("已還原"); build()
+                    }
+                if (!p.preset) button("移除「${p.name}」") { tw.local.lineai.core.Partners.remove(this@MainActivity, p.pkg); build() }
+            }
+            button("＋ 加入其他 App") { addPartner() }
+            text("給開發者：讀取網址 content://tw.local.lineai.repairmsgs/messages?since=毫秒，欄位 time、sender、text。說明在 GitHub README。", color = sub)
         }
 
         // 9. 設定備份
@@ -517,6 +544,52 @@ class MainActivity : Activity() {
             .onFailure { toast("無法開始下載：${it.message}") }
     }
 
+    // 測試用的客人訊息：依行業範本
+    private fun testSample() = tw.local.lineai.core.IndustryTemplates.find(Prefs.industry)?.sample ?: "你好，請問有營業嗎？"
+
+    // 選行業範本：帶入人設、歡迎語、外出訊息
+    private fun pickIndustry() {
+        val list = tw.local.lineai.core.IndustryTemplates.list
+        android.app.AlertDialog.Builder(this)
+            .setTitle("選行業範本")
+            .setItems(list.map { it.name }.toTypedArray()) { _, i ->
+                val ind = list[i]
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("套用「${ind.name}」？")
+                    .setMessage("會換掉目前的：AI 人設、新朋友歡迎語、外出訊息、轉真人時先回的那句話。\n\nAI 會主動問：${ind.ask}\n\n關鍵字自動回、名單、金鑰等其他設定不會動。")
+                    .setPositiveButton("套用") { _, _ ->
+                        Prefs.industry = ind.id
+                        Prefs.persona = tw.local.lineai.core.IndustryTemplates.persona(ind)
+                        Prefs.welcomeText = ind.welcome
+                        Prefs.awayText = ind.away
+                        Prefs.handoffAckText = ind.ack
+                        var msg = "已套用：${ind.name}"
+                        if (ind.partner.isNotEmpty() && tw.local.lineai.core.Partners.installed(this, ind.partner))
+                            msg += "\n偵測到可以串接的 App，可以到「🔗 連接其他 App」打開"
+                        toast(msg); build()
+                    }
+                    .setNegativeButton("取消", null).show()
+            }
+            .setNegativeButton("取消", null).show()
+    }
+
+    // 加入其他 App（填套件名稱）
+    private fun addPartner() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), 0) }
+        val nm = EditText(this).apply { hint = "App 名稱（例：美甲預約助手）" }
+        val pk = EditText(this).apply { hint = "套件名稱（例：com.example.app）"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
+        box.addView(nm); box.addView(pk)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("加入其他 App").setView(box)
+            .setMessage("請填那個 App 開發者提供的套件名稱。加入後要再打開開關、填關鍵字才讀得到訊息。")
+            .setPositiveButton("加入") { _, _ ->
+                val p = pk.text.toString().trim()
+                if (!Regex("^[a-zA-Z][\\w]*(\\.[a-zA-Z][\\w]*)+$").matches(p)) { toast("套件名稱格式不對"); return@setPositiveButton }
+                tw.local.lineai.core.Partners.add(this, p, nm.text.toString().trim()); build()
+            }
+            .setNegativeButton("取消", null).show()
+    }
+
     // 選內建人設範例
     private fun pickPersonaTemplate() {
         val tpl = tw.local.lineai.core.PersonaTemplates.list
@@ -579,7 +652,8 @@ class MainActivity : Activity() {
     // 用 AI 依描述產生人設
     private fun generatePersona() {
         val et = EditText(this).apply {
-            setText("專業冷氣師傅，親切口氣，會先問地址和冷氣品牌型號、問題狀況，並說師傅看到會親自回")
+            setText(tw.local.lineai.core.IndustryTemplates.find(Prefs.industry)?.let { "${it.name}，親切口氣，會先問${it.ask}，並說本人看到會親自回" }
+                ?: "親切口氣，先了解對方需要什麼、方便的時間，並說本人看到會親自回")
             setLines(4); gravity = Gravity.TOP
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             setPadding(dp(12), dp(8), dp(12), dp(8))

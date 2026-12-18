@@ -30,10 +30,15 @@ object Prefs {
         get() = sp.getBoolean("screen_backup", true)
         set(v) = sp.edit().putBoolean("screen_backup", v).apply()
 
-    // 把像冷氣報修的 LINE 訊息轉給「冷氣師傅助手」（tw.local.aircon）
+    // 舊版「讓冷氣師傅助手讀取報修訊息」開關；現在改由 Partners（連接其他 App）管理，這裡只保留相容
     var forwardAircon: Boolean
         get() = sp.getBoolean("forward_aircon", false)
         set(v) = sp.edit().putBoolean("forward_aircon", v).apply()
+
+    // 目前套用的行業範本（只用來顯示、挑測試訊息）
+    var industry: String
+        get() = sp.getString("industry", "")!!
+        set(v) = sp.edit().putString("industry", v).apply()
 
     // 模式：true = 全自動送出；false = 只擬稿待確認
     var autoSend: Boolean
@@ -244,6 +249,8 @@ object Prefs {
         put("handoffEnabled", handoffEnabled); put("handoffKeywords", handoffKeywords)
         put("handoffAck", handoffAck); put("handoffAckText", handoffAckText); put("handoffMinutes", handoffMinutes)
         put("replyGuard", replyGuard); put("loopGuard", loopGuard)
+        put("industry", industry)
+        put("partners", runCatching { JSONArray(sp.getString("partners", "[]")) }.getOrDefault(JSONArray()))
     }.toString(2)
 
     /** 從匯出的 JSON 還原設定；成功回 true。 */
@@ -290,6 +297,8 @@ object Prefs {
         if (o.has("handoffMinutes")) handoffMinutes = o.getInt("handoffMinutes")
         if (o.has("replyGuard")) replyGuard = o.getBoolean("replyGuard")
         if (o.has("loopGuard")) loopGuard = o.getBoolean("loopGuard")
+        if (o.has("industry")) industry = o.getString("industry")
+        if (o.has("partners")) sp.edit().putString("partners", o.getJSONArray("partners").toString()).apply()
         true
     } catch (_: Exception) { false }
 
@@ -297,29 +306,83 @@ object Prefs {
         "真人,專人,找老闆,太貴,便宜一點,算便宜,殺價,打折,折扣,退錢,退款,客訴,投訴,取消,賠償,消保,不滿意"
 
     const val DEFAULT_HANDOFF_ACK =
-        "好的，已經通知師傅本人，請稍等一下，會親自回覆您🙏"
+        "好的，已經通知本人，請稍等一下，會親自回覆您🙏"
 
     const val DEFAULT_WELCOME =
-        "您好～我是師傅的 AI 小幫手，先幫忙了解需求，師傅看到會親自回覆您。方便先給我地址和冷氣品牌型號嗎？"
+        "您好～我是 AI 小幫手，先幫忙了解您的需求，本人看到會親自回覆您🙏 方便先說一下需要什麼嗎？"
 
     const val DEFAULT_AWAY =
-        "師傅目前外出施工中，看到訊息會親自回覆您🙏 急件請直接來電。"
+        "目前忙碌中，看到訊息會親自回覆您🙏 急事請直接來電。"
 
     const val DEFAULT_PERSONA =
         "你是我本人，用我平常在 LINE 上的口氣用繁體中文簡短回覆對方。親切自然、不要太正式、不要像客服或機器人、不要加開頭招呼或署名，直接回話。一句到兩句即可。看不懂或不該代答的訊息就回空字串。"
 }
 
-/** 內建人設範例，可在 App 內一鍵套用。 */
+/** 內建人設範例（口氣），可在 App 內一鍵套用；各行各業通用。 */
 object PersonaTemplates {
     val list: List<Pair<String, String>> = listOf(
         "AI 小幫手・會收資訊（推薦）" to
-            "你是冷氣師傅的 LINE AI 小幫手。請先自然表明「我是師傅的 AI 小幫手，先幫忙了解狀況，師傅看到會親自回覆」。用繁體中文、親切口氣，簡短一到兩句。主動詢問必要資訊：地址或地區、冷氣品牌/型號、問題狀況（不冷／漏水／異音／要安裝或清洗）、方便到府的時間。不要報確切價格、不要承諾時間，那些留給師傅。看不懂或與冷氣無關就回空字串。",
+            "你是我的 LINE AI 小幫手。請先自然表明「我是 AI 小幫手，先幫忙了解狀況，本人看到會親自回覆」。用繁體中文、親切口氣，簡短一到兩句。主動詢問處理這件事需要的資訊（例如需求內容、地點、方便的時間）。不要報確切價格、不要承諾時間，那些留給本人。看不懂或不該代答的訊息就回空字串。",
         "像我本人・簡短自然" to Prefs.DEFAULT_PERSONA,
         "專業親切・報價口氣" to
-            "你是專業冷氣師傅本人，用繁體中文、親切專業的口氣簡短回覆（一到兩句）。可給大概的服務方向與粗略費用範圍，但強調到府看了才準。不要像制式客服、不要加開頭招呼或署名。看不懂或不該代答就回空字串。",
+            "你是我本人，用繁體中文、親切專業的口氣簡短回覆（一到兩句）。可給大概的方向與粗略費用範圍，但強調要實際了解後才準。不要像制式客服、不要加開頭招呼或署名。看不懂或不該代答就回空字串。",
         "正式客服" to
-            "你是冷氣行的客服，用繁體中文、禮貌正式但不囉嗦的口氣回覆（一到兩句）。先簡短致意再回應，必要時引導對方提供地址與機型。不要過度熱情、不要署名。看不懂就回空字串。",
+            "你是店家的客服，用繁體中文、禮貌正式但不囉嗦的口氣回覆（一到兩句）。先簡短致意再回應，必要時引導對方提供需要的資料。不要過度熱情、不要署名。看不懂就回空字串。",
         "幽默輕鬆" to
-            "你是冷氣師傅本人，用繁體中文、輕鬆帶點幽默的口氣簡短回覆（一到兩句），親切不油。不要像客服、不要署名、不要用太多表情符號。看不懂或不該代答就回空字串。"
+            "你是我本人，用繁體中文、輕鬆帶點幽默的口氣簡短回覆（一到兩句），親切不油。不要像客服、不要署名、不要用太多表情符號。看不懂或不該代答就回空字串。"
     )
+}
+
+/**
+ * 行業範本：一鍵帶入人設、歡迎語、外出訊息、轉真人回覆與測試訊息。
+ * ask＝AI 要主動問清楚的資料；sample＝測試 AI 用的客人訊息；partner＝建議串接的 App（套件名稱）。
+ */
+data class Industry(val id: String, val name: String, val ask: String, val welcome: String, val away: String, val sample: String, val partner: String = "", val ack: String = Prefs.DEFAULT_HANDOFF_ACK)
+
+object IndustryTemplates {
+    val list = listOf(
+        Industry("general", "通用（個人、小店）",
+            "需求內容、方便聯絡或處理的時間",
+            "您好～我是 AI 小幫手，先幫忙了解您的需求，本人看到會親自回覆您🙏 方便先說一下需要什麼嗎？",
+            "目前忙碌中，看到訊息會親自回覆您🙏 急事請直接來電。",
+            "你好，請問有營業嗎？"),
+        Industry("onsite", "到府服務（冷氣、水電、清潔、搬家、修繕）",
+            "地址或地區、要處理的項目與狀況（可請對方傳照片）、設備品牌或數量、方便到府的時間",
+            "您好～我是師傅的 AI 小幫手，先幫忙了解狀況，師傅看到會親自回覆您。方便先給我地址、要處理的項目和狀況嗎？",
+            "師傅目前外出施工中，看到訊息會親自回覆您🙏 急件請直接來電。",
+            "在嗎？冷氣不冷可以來看嗎", Partners.AIRCON, "好的，已經通知師傅本人，請稍等一下，會親自回覆您🙏"),
+        Industry("beauty", "美業（美髮、美甲、美睫、按摩）",
+            "想做的項目、想預約的日期與時段、有沒有指定設計師、是不是第一次來",
+            "您好～我是 AI 小幫手，先幫您了解想預約的項目，老師看到會親自回覆確認時間💕 想做什麼項目、哪天方便呢？",
+            "目前正在服務客人中，看到訊息會盡快回覆您💕",
+            "請問週六下午可以預約剪髮嗎？"),
+        Industry("food", "餐飲（訂位、外帶、外燴）",
+            "人數、日期與時間、內用或外帶、有沒有特殊需求（素食、過敏、包廂）",
+            "您好～我是 AI 小幫手，先幫您登記，店家看到會親自確認🙏 請問幾位、哪天幾點呢？",
+            "目前用餐尖峰忙碌中，看到訊息會盡快回覆您🙏 訂位急件請直接來電。",
+            "請問明天晚上 7 點有 4 位的位子嗎？"),
+        Industry("class", "補習、家教、課程",
+            "學生年級或程度、想上的科目或課程、可以上課的時段、上課地點（線上或實體）",
+            "您好～我是 AI 小幫手，先幫忙了解學習需求，老師看到會親自回覆您。請問學生幾年級、想加強什麼科目呢？",
+            "老師目前上課中，下課看到訊息會親自回覆您🙏",
+            "請問國二數學還有名額嗎？"),
+        Industry("trade", "買賣、網拍、二手",
+            "想買的商品與數量、規格或顏色、取貨或寄送方式、地區",
+            "您好～我是 AI 小幫手，先幫您確認商品，賣家看到會親自回覆您🙏 想問的是哪一件、需要幾個呢？",
+            "目前忙碌中，看到訊息會親自回覆您🙏",
+            "請問這個還有貨嗎？可以面交嗎？"),
+        Industry("sales", "業務（保險、房仲、汽車、貸款）",
+            "想了解的商品或物件、預算或需求重點、方便聯絡的時間",
+            "您好～我是 AI 小幫手，先幫忙了解您的需求，本人看到會親自回覆您。方便說一下想了解哪方面嗎？",
+            "目前在外拜訪客戶，看到訊息會親自回覆您🙏",
+            "想問一下醫療險的方案"),
+    )
+
+    fun find(id: String) = list.firstOrNull { it.id == id }
+
+    /** 用「AI 小幫手」口氣＋這個行業要問的資料，組成人設。 */
+    fun persona(i: Industry) =
+        "你是我的 LINE AI 小幫手（行業：${i.name}）。請先自然表明「我是 AI 小幫手，先幫忙了解狀況，本人看到會親自回覆」。" +
+        "用繁體中文、親切口氣，簡短一到兩句。主動詢問必要資訊：${i.ask}。已經講過的不要再問，一次最多問兩項。" +
+        "不要報確切價格、不要承諾時間，那些留給本人。看不懂或與這個行業無關的訊息就回空字串。"
 }

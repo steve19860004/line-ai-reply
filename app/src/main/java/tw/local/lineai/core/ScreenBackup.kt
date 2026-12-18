@@ -8,7 +8,7 @@ import android.view.accessibility.AccessibilityNodeInfo
  * 補抓：你正在看 LINE 時，對方傳來的訊息系統不會跳通知，通知備份就收不到。
  * 這裡用無障礙服務讀 LINE 畫面上的文字補進訊息備份：
  * 1. 在聊天室裡：讀畫面上「對方」的對話泡泡（靠左的），存成「聊天室名稱：訊息」。
- * 2. 在聊天列表：只存有冷氣報修關鍵字的預覽文字（避免把整個列表都存進來）。
+ * 2. 在聊天列表：只存「連接其他 App」需要的預覽文字（避免把整個列表都存進來）。
  * 已經備份過的同一句不會重複存。只讀 LINE 的畫面，不會點任何東西。
  */
 object ScreenBackup {
@@ -74,7 +74,7 @@ object ScreenBackup {
             val parts = ts.filter { !junk(it.text) }.sortedWith(compareBy({ it.r.top }, { it.r.left }))
             if (parts.size >= 2) {
                 val name = parts[0].text
-                for (p in parts.drop(1)) if (AirconForward.looksRepair(p.text)) MsgStore.addIfNew(ctx, name, p.text)
+                for (p in parts.drop(1)) if (Partners.anyWants(ctx, p.text)) MsgStore.addIfNew(ctx, name, p.text)
             }
         }
     }

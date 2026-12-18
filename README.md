@@ -23,6 +23,31 @@
 - **轉真人＋安靜期**（v1.8.0 起）：客人說「真人」「專人」「找老闆」或觸發交給我處理時，先回一句「已通知師傅本人」（真的有通知你才這樣說），然後 AI 對這個人安靜 30 分鐘讓你接手；回完可在通知按「我回完了，恢復 AI」。想法參考 [nedctw/line-ai-cs](https://github.com/nedctw/line-ai-cs)（MIT）。
 - **防機器人互回**：同一人 3 分鐘內自動回 5 次、或 AI 回得跟上一句一模一樣，就改擬稿。
 
+## 各行各業通用（v1.10.0 起）
+
+- **行業範本**：② 按「🏷️ 選行業範本」，一鍵帶入 AI 人設、歡迎語、外出訊息、轉真人回覆。內建：通用、到府服務（冷氣／水電／清潔／搬家）、美業、餐飲、補習課程、買賣網拍、業務。
+- **🔗 連接其他 App**：讓你允許的 App 讀取「含它關鍵字」的 LINE 訊息，例如「冷氣師傅助手」自動收報修。每個 App 各自設定開關和關鍵字。
+
+### 給開發者：讓你的 App 讀取 LINE 訊息
+
+1. 使用者在「🔗 連接其他 App」→「＋ 加入其他 App」填你的套件名稱、打開開關、設定關鍵字（`*`＝全部訊息）。
+2. 你的 App 在 AndroidManifest 加 `<queries><package android:name="tw.local.lineai" /></queries>`。
+3. 讀取：
+
+```kotlin
+val uri = Uri.parse("content://tw.local.lineai.repairmsgs/messages?since=$lastTimeMs")
+contentResolver.query(uri, null, null, null, null)?.use { c ->
+    while (c.moveToNext()) {
+        val time = c.getLong(0)      // 收到時間（毫秒）
+        val sender = c.getString(1)  // LINE 顯示名稱
+        val text = c.getString(2)    // 訊息文字
+    }
+}
+```
+
+- 唯讀；只回傳符合你關鍵字的訊息；開關沒開時回傳空的；不在名單上的 App 會收到 SecurityException。
+- 系統用呼叫者的套件名稱判斷身分，其他 App 冒充不了。
+
 ## 注意
 - 不需要 Shizuku／root。
 - 對個人 LINE 帳號自動代回可能違反 LINE 服務條款，請自行評估、保守使用。
