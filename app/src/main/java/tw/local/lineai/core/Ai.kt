@@ -17,7 +17,10 @@ object Ai {
      * 依 Prefs.aiMode 決定用雲端、本機，或其中一個失敗時自動換另一個。
      */
     fun reply(incoming: String, sender: String, history: String = ""): Result<String> {
-        val sys = Prefs.persona + "\n（對方暱稱：$sender）"
+        val known = runCatching { Partners.customerContext(App.app, sender) }.getOrDefault("")
+        val sys = Prefs.persona + "\n（對方暱稱：$sender）" +
+            (if (known.isNotBlank()) "\n\n（以下是你在其他工具裡對這位客人的紀錄，可以自然用上，例如稱呼、他的設備或上次服務；" +
+                "不要整段念出來、不要提到資料從哪裡來、不要編造紀錄裡沒有的事）\n$known" else "")
         val user = if (history.isNotBlank())
             "（先前的對話記錄，供你了解前後文）\n$history\n\n（對方現在說）$incoming"
         else incoming

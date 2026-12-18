@@ -46,6 +46,14 @@ contentResolver.query(uri, null, null, null, null)?.use { c ->
 ```
 
 - 唯讀；只回傳符合你關鍵字的訊息；開關沒開時回傳空的；不在名單上的 App 會收到 SecurityException。
+
+### 給開發者：提供客人資料給 LINE AI 回覆（反方向，v1.11.0 起）
+
+你的 App 可以開放一個 ContentProvider，讓 LINE AI 回覆擬稿時查「這位 LINE 好友在你那邊的紀錄」：
+
+- 網址：`content://<你的 authority>/customer?name=<LINE 顯示名稱>`，回傳一欄 `context`（一段中文摘要，800 字以內）
+- 只允許 `tw.local.lineai` 呼叫（用 `getCallingPackage()` 檢查），不要放電話、完整地址等不必要的個資
+- 目前內建串接：冷氣師傅助手（`tw.local.aircon.lineai`）。想接上你的 App，請到 Issues 留言。
 - 系統用呼叫者的套件名稱判斷身分，其他 App 冒充不了。
 
 ## 注意

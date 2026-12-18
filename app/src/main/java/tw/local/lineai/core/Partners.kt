@@ -23,14 +23,18 @@ import org.json.JSONObject
  * 欄位：time（毫秒）、sender（LINE 顯示名稱）、text（訊息文字）
  * （網址名稱沿用舊版，已經串好的冷氣師傅助手不用改）
  */
-data class Partner(val pkg: String, val name: String, val enabled: Boolean, val keywords: String, val preset: Boolean)
+/**
+ * ctxAuthority：對方 App 開放「客人資料」的網址名稱（空＝不提供）；useCtx：擬稿時要不要參考。
+ */
+data class Partner(val pkg: String, val name: String, val enabled: Boolean, val keywords: String, val preset: Boolean,
+                   val ctxAuthority: String = "", val useCtx: Boolean = true)
 
 object Partners {
     const val AIRCON = "tw.local.aircon"
     const val AIRCON_KW = "冷氣,空調,冷媒,室外機,室內機,壓縮機,不冷,不涼,滴水,漏水,清洗,保養,安裝,移機,拆機,故障,維修,跳電,異音,怪聲,閃燈,錯誤碼,代碼,分離式,窗型,吊隱"
 
     /** 內建、知道怎麼串的 App（之後有新的就加在這裡）。 */
-    val PRESETS = listOf(Partner(AIRCON, "冷氣師傅助手", false, AIRCON_KW, true))
+    val PRESETS = listOf(Partner(AIRCON, "冷氣師傅助手", false, AIRCON_KW, true, ctxAuthority = "tw.local.aircon.lineai"))
 
     // Provider 可能比 Application.onCreate 先跑，所以直接讀 SharedPreferences，不經過 Prefs.init
     private fun sp(ctx: Context) = ctx.getSharedPreferences("lineai", Context.MODE_PRIVATE)
@@ -43,7 +47,8 @@ object Partners {
             for (i in 0 until a.length()) {
                 val o = a.getJSONObject(i)
                 val pkg = o.getString("pkg")
-                saved[pkg] = Partner(pkg, o.optString("name", pkg), o.optBoolean("enabled"), o.optString("keywords"), PRESETS.any { it.pkg == pkg })
+                saved[pkg] = Partner(pkg, o.optString("name", pkg), o.optBoolean("enabled"), o.optString("keywords"), PRESETS.any { it.pkg == pkg },
+                    o.optString("ctx", ""), o.optBoolean("useCtx", true))
             }
         }
         val out = ArrayList<Partner>()
@@ -51,7 +56,7 @@ object Partners {
             val x = saved.remove(p.pkg)
             // 舊版的「讓冷氣師傅助手讀取報修訊息」開關 → 搬到這裡
             val legacyOn = p.pkg == AIRCON && s.getBoolean("forward_aircon", false)
-            out += x?.copy(preset = true) ?: p.copy(enabled = legacyOn)
+            out += x?.copy(preset = true, ctxAuthority = p.ctxAuthority) ?: p.copy(enabled = legacyOn)
         }
         out += saved.values
         return out
@@ -59,7 +64,8 @@ object Partners {
 
     fun save(ctx: Context, list: List<Partner>) {
         val a = JSONArray()
-        for (p in list) a.put(JSONObject().put("pkg", p.pkg).put("name", p.name).put("enabled", p.enabled).put("keywords", p.keywords))
+        for (p in list) a.put(JSONObject().put("pkg", p.pkg).put("name", p.name).put("enabled", p.enabled).put("keywords", p.keywords)
+            .put("ctx", p.ctxAuthority).put("useCtx", p.useCtx))
         sp(ctx).edit().putString("partners", a.toString()).putBoolean("forward_aircon", list.any { it.pkg == AIRCON && it.enabled }).apply()
     }
 
@@ -81,6 +87,27 @@ object Partners {
         if (k.isEmpty()) return false
         if (k.contains("*")) return true
         return k.any { text.contains(it, ignoreCase = true) }
+    }
+
+    /**
+     * 反方向：向開著、而且有提供客人資料的 App 查這位 LINE 好友的紀錄（例：冷氣師傅助手的機器與保養日期）。
+     * 對方 App 要開放 content://<ctxAuthority>/customer?name=<LINE 名稱>，回傳一欄 context（文字）。
+     * 查不到、對方沒裝或出錯都回空字串，不影響回覆。
+     */
+    fun customerContext(ctx: Context, sender: String): String {
+        if (sender.isBlank()) return ""
+        val out = StringBuilder()
+        for (p in load(ctx)) {
+            if (!p.enabled || !p.useCtx || p.ctxAuthority.isBlank()) continue
+            val t = runCatching {
+                val uri = Uri.parse("content://${p.ctxAuthority}/customer").buildUpon().appendQueryParameter("name", sender).build()
+                ctx.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) ?: "" else ""
+                } ?: ""
+            }.getOrDefault("")
+            if (t.isNotBlank()) out.append("【${p.name}】").append(t.take(800)).append('\n')
+        }
+        return out.toString().trim()
     }
 
     /** 有任何一個開著的 App 需要這則訊息（讀畫面備份聊天列表時用，避免把整個列表都存起來）。 */

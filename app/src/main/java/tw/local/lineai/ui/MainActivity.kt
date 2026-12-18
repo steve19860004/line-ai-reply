@@ -366,6 +366,10 @@ class MainActivity : Activity() {
                 field("「${p.name}」讀得到的關鍵字（逗號分隔；填 * ＝全部訊息）", p.keywords, lines = 2) { v ->
                     tw.local.lineai.core.Partners.update(this@MainActivity, p.pkg) { it.copy(keywords = v) }
                 }
+                if (p.ctxAuthority.isNotBlank())
+                    switch("擬稿時參考「${p.name}」的客人資料（例：他有哪幾台機器、上次服務日期）", p.useCtx) { on ->
+                        tw.local.lineai.core.Partners.update(this@MainActivity, p.pkg) { it.copy(useCtx = on) }; build()
+                    }
                 if (p.preset && p.pkg == tw.local.lineai.core.Partners.AIRCON)
                     button("還原冷氣師傅助手的預設關鍵字") {
                         tw.local.lineai.core.Partners.update(this@MainActivity, p.pkg) { it.copy(keywords = tw.local.lineai.core.Partners.AIRCON_KW) }; toast("已還原"); build()
@@ -373,7 +377,8 @@ class MainActivity : Activity() {
                 if (!p.preset) button("移除「${p.name}」") { tw.local.lineai.core.Partners.remove(this@MainActivity, p.pkg); build() }
             }
             button("＋ 加入其他 App") { addPartner() }
-            text("給開發者：讀取網址 content://tw.local.lineai.repairmsgs/messages?since=毫秒，欄位 time、sender、text。說明在 GitHub README。", color = sub)
+            button("測試：查一位客人的資料") { testPartnerContext() }
+            text("給開發者：讀取網址 content://tw.local.lineai.repairmsgs/messages?since=毫秒，欄位 time、sender、text；提供客人資料的方式也寫在 GitHub README。", color = sub)
         }
 
         // 9. 設定備份
@@ -571,6 +576,19 @@ class MainActivity : Activity() {
                     .setNegativeButton("取消", null).show()
             }
             .setNegativeButton("取消", null).show()
+    }
+
+    // 測試反方向：輸入 LINE 名稱，看連接的 App 回了什麼客人資料
+    private fun testPartnerContext() {
+        val e = EditText(this).apply { hint = "客人的 LINE 名稱（例：王小姐）" }
+        android.app.AlertDialog.Builder(this).setTitle("查客人資料").setView(e)
+            .setPositiveButton("查詢") { _, _ ->
+                val n = e.text.toString().trim(); if (n.isEmpty()) return@setPositiveButton
+                App.bg {
+                    val r = tw.local.lineai.core.Partners.customerContext(this, n)
+                    App.ui { showText("「$n」的客人資料", r.ifBlank { "查不到。請確認：連接的 App 有打開、有勾「擬稿時參考客人資料」，而且那邊的客戶名稱跟 LINE 名稱一樣。" }) }
+                }
+            }.setNegativeButton("取消", null).show()
     }
 
     // 加入其他 App（填套件名稱）
