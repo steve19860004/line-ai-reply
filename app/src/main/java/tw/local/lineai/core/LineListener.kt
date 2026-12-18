@@ -117,7 +117,19 @@ class LineListener : NotificationListenerService() {
 
         log("收到「$title」：$text → 處理中…")
         App.bg {
-            try { Thread.sleep(Prefs.delaySec * 1000L + waitMore) } catch (_: Exception) {}
+            // 決策模型分流（Gemini Decision 2）：先快速分類；失敗回 null → 照原本關鍵字與流程
+            val dec = Decision.classify(text)
+            val decUrgent = dec != null && dec.urgentP >= Decision.urgentTh / 100.0
+            val decSkip = dec != null && !decUrgent && !urgentHit && dec.sure &&
+                dec.top.role == "skip" && dec.topP >= Decision.skipTh / 100.0
+            if (dec != null) {
+                MsgStore.tag(this, title, text, dec.label())
+                log("「$title」分流：${dec.label()}（${dec.ms} 毫秒）" +
+                    when { decUrgent -> " → 急件"; decSkip -> " → 略過"; !dec.sure -> " → 沒把握，照原流程"; else -> "" })
+            }
+            if (decUrgent && !urgentHit) postUrgent(this, title, text, open0(msgKey, openIntent))
+            // 急件不等，馬上處理
+            if (!decUrgent) try { Thread.sleep(Prefs.delaySec * 1000L + waitMore) } catch (_: Exception) {}
             if (!Prefs.enabled) return@bg
 
             // 安靜期：已經轉真人的對話，AI 先不插話（你在接手）
@@ -144,6 +156,9 @@ class LineListener : NotificationListenerService() {
                 Prefs.awayEnabled && Prefs.awayText.isNotBlank() -> {
                     log("外出模式 →「${Prefs.awayText}」"); Prefs.awayText
                 }
+                decSkip && matchKeyword(text) == null -> {
+                    log("「$title」分流判斷為「${dec!!.top.name}」，略過不回（未送 AI）"); return@bg
+                }
                 Prefs.welcomeEnabled && isNew && Prefs.welcomeText.isNotBlank() -> {
                     log("新朋友「$title」→ 歡迎語"); Prefs.welcomeText
                 }
@@ -154,7 +169,7 @@ class LineListener : NotificationListenerService() {
                         log("關鍵字命中 →「$kw」"); kw
                     } else run h@{
                         // 智慧過濾：先在手機上判斷要不要回，不用回的就不送 AI（省額度）
-                        val v = Triage.judge(this, text, urgentHit)
+                        val v = Triage.judge(this, text, urgentHit || decUrgent)
                         if (v.by.isNotEmpty() && v.label.isNotEmpty())
                             log("「$title」「${text.take(20)}」分類：${v.label}（${v.by}）→ ${if (v.handoff) "交給你" else if (v.skip) "不回" else "要回"}")
                         if (v.handoff) {

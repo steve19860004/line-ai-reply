@@ -212,6 +212,7 @@ class MainActivity : Activity() {
                 switch("用本機模型先判斷要不要回（需先下載本機模型）", Prefs.triageLocal) { Prefs.triageLocal = it }
                 text("例如「好」「謝謝」「收到」、純貼圖表情、廣告會直接略過；有急件關鍵字或關鍵字規則的一律照常處理。拿不準時一律會回。", color = sub)
             }
+            decisionUi()
             switch("🙋 交給我處理（找真人、抱怨、殺價、退款、取消不自動回，改通知你）", Prefs.handoffEnabled) { Prefs.handoffEnabled = it; build() }
             if (Prefs.handoffEnabled) {
                 field("交給我的關鍵字（逗號分隔）", Prefs.handoffKeywords, lines = 2) { Prefs.handoffKeywords = it }
@@ -352,7 +353,7 @@ class MainActivity : Activity() {
             else {
                 text("共備份 ${tw.local.lineai.core.MsgStore.count(this@MainActivity)} 則，顯示最近 30 則：", color = sub)
                 val tf = java.text.SimpleDateFormat("MM/dd HH:mm", java.util.Locale.US)
-                for (m in msgs) text("${tf.format(java.util.Date(m.time))}  ${m.sender}：${m.text}", color = sub)
+                for (m in msgs) text("${tf.format(java.util.Date(m.time))}  ${m.sender}：${m.text}" + if (m.tag.isNotEmpty()) "　〔${m.tag}〕" else "", color = sub)
                 button("匯出備份（複製全部）") {
                     val txt = tw.local.lineai.core.MsgStore.exportText(this@MainActivity)
                     (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
@@ -747,4 +748,30 @@ class MainActivity : Activity() {
             .setNegativeButton("取消", null)
             .show()
     }
+    /** 決策模型分流（Gemini Decision 2）設定區。 */
+    private fun LinearLayout.decisionUi() {
+        val D = tw.local.lineai.core.Decision
+        switch("🧭 決策模型分流（Gemini Decision 2：先分類，急件馬上提醒、閒聊廣告不送 AI）", D.enabled) { D.enabled = it; build() }
+        if (!D.enabled) return
+        val why = D.unavailableWhy()
+        text(if (why == null) "狀態：運作中 ✓（分類失敗或逾時 2 秒會自動改用原本的關鍵字流程）" else "狀態：暫停 — $why", color = if (why == null) sub else bad)
+        // 免費層／付費層說明：讓使用者自己決定，不默默用免費層處理客人訊息
+        text("⚠️ 注意：Gemini API 免費層送出的內容，依 Google 條款「可能被用來改善 Google 產品」；付費層（有綁帳單）不會。分流會把客人訊息送到 Google 分類。" +
+            when (D.tierAck) { "paid" -> "\n目前選擇：我的 Key 是付費層"; "free" -> "\n目前選擇：了解風險，用免費層"; else -> "\n請先選一個才會啟用：" }, color = if (D.tierAck.isEmpty()) bad else sub)
+        rowButtons(listOf("我的 Key 是付費層" to "paid", "用免費層（了解風險）" to "free"), D.tierAck) { D.tierAck = it; build() }
+        field("急件門檻 %（機率達到就推播提醒、優先處理）", D.urgentTh.toString(), number = true) { D.urgentTh = it.toIntOrNull() ?: 80 }
+        field("略過門檻 %（閒聊／廣告機率達到就不送 AI）", D.skipTh.toString(), number = true) { D.skipTh = it.toIntOrNull() ?: 85 }
+        field("分類清單（每行：名稱｜急件／回覆／略過｜說明）", D.catsText, lines = 6) { D.catsText = it }
+        button("還原預設六類") { D.catsText = D.toText(D.DEFAULT_CATS); toast("已還原"); build() }
+        text("本月分流呼叫：約 ${D.monthCount()} 次（失敗 ${D.failCount()} 次）・平均 ${D.avgMs()} 毫秒。分類結果會記在 ⑤ 訊息備份裡，方便檢查誤判。", color = sub)
+        button("🧪 跑 30 則驗收測試（會呼叫 30 次，不會回覆任何人）") {
+            if (tw.local.lineai.core.Prefs.apiKey.isBlank()) { toast("先填 Gemini API Key"); return@button }
+            val dlg = android.app.ProgressDialog(this@MainActivity).apply { setMessage("測試中…"); setCancelable(false); show() }
+            Thread {
+                val rep = runCatching { D.runTests { n -> runOnUiThread { dlg.setMessage("測試中… $n / 30") } } }.getOrElse { "測試失敗：${it.message}" }
+                runOnUiThread { dlg.dismiss(); showText("決策分流驗收結果", rep); build() }
+            }.start()
+        }
+    }
+
 }

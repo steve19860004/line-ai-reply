@@ -13,7 +13,7 @@ object MsgStore {
     private const val MAX = 500
     private fun sp(ctx: Context) = ctx.getSharedPreferences("lineai_msgs", Context.MODE_PRIVATE)
 
-    data class Item(val time: Long, val sender: String, val text: String)
+    data class Item(val time: Long, val sender: String, val text: String, val tag: String = "")
 
     fun add(ctx: Context, sender: String, text: String) {
         val arr = try { JSONArray(sp(ctx).getString("list", "[]")) } catch (_: Exception) { JSONArray() }
@@ -42,7 +42,7 @@ object MsgStore {
         var i = 0
         while (i < arr.length() && list.size < n) {
             val o = arr.getJSONObject(i)
-            list.add(Item(o.optLong("t"), o.optString("s"), o.optString("m")))
+            list.add(Item(o.optLong("t"), o.optString("s"), o.optString("m"), o.optString("c")))
             i++
         }
         return list
@@ -59,8 +59,18 @@ object MsgStore {
     fun exportText(ctx: Context): String {
         val tf = java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.US)
         return recent(ctx, 500).reversed().joinToString("\n") {
-            "${tf.format(java.util.Date(it.time))}  ${it.sender}：${it.text}"
+            "${tf.format(java.util.Date(it.time))}  ${it.sender}：${it.text}" + if (it.tag.isNotEmpty()) "　〔分流：${it.tag}〕" else ""
         }
+    }
+
+    /** 把分流結果記到最近一筆同人同內容的備份上（方便事後檢查誤判）。 */
+    @Synchronized fun tag(ctx: Context, sender: String, text: String, tag: String) {
+        val arr = try { JSONArray(sp(ctx).getString("list", "[]")) } catch (_: Exception) { return }
+        for (i in 0 until minOf(arr.length(), 30)) {
+            val o = arr.getJSONObject(i)
+            if (o.optString("s") == sender && o.optString("m") == text) { o.put("c", tag); break }
+        }
+        sp(ctx).edit().putString("list", arr.toString()).apply()
     }
 
     fun clear(ctx: Context) { sp(ctx).edit().remove("list").apply() }
