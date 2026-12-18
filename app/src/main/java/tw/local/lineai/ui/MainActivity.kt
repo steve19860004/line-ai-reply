@@ -35,6 +35,28 @@ class MainActivity : Activity() {
         if (notifAccessOn() && !LineListener.connected) rebindListener()  // 被系統停掉就自動叫回來
         tw.local.lineai.core.KeepAlive.sync(this)
         build()
+        val G = tw.local.lineai.core.GDrive
+        if (G.signedIn(this) && G.autoSync) Thread {
+            val msg = runCatching { G.pullIfNewer(this) }.getOrNull()
+            if (msg != null) runOnUiThread { toast(msg); build() }
+        }.start()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        val G = tw.local.lineai.core.GDrive
+        if (G.signedIn(this) && G.autoSync) Thread { runCatching { G.pushIfChanged(applicationContext) } }.start()
+    }
+
+    /** 在背景跑 Google 雲端動作，跑完顯示結果。 */
+    private fun gdo(okMsg: String?, work: () -> Any?) {
+        Thread {
+            val r = runCatching { work() }
+            runOnUiThread {
+                r.onSuccess { toast(okMsg ?: (it as? String) ?: "完成") }.onFailure { toast(it.message ?: "失敗") }
+                build()
+            }
+        }.start()
     }
 
     private fun build() {
@@ -382,8 +404,34 @@ class MainActivity : Activity() {
         }
 
         // 9. 設定備份
-        card("⑨ 設定備份（匯出／匯入）") {
-            text("把人設、關鍵字規則等設定存成檔案，可以存到 Google 雲端硬碟；電腦版（LINE AI 回覆 電腦版）也能讀同一個檔案，設定一次兩邊通用。", color = sub)
+        card("⑨ Google 帳號同步・設定備份") {
+            val G = tw.local.lineai.core.GDrive
+            if (G.signedIn(this@MainActivity)) {
+                text("✅ 已登入 Google：${G.email(this@MainActivity).ifBlank { "（帳號）" }}")
+                val ls = G.lastSync(this@MainActivity)
+                text(if (ls > 0) "上次同步：" + java.text.SimpleDateFormat("M/d HH:mm", java.util.Locale.TAIWAN).format(java.util.Date(ls)) else "還沒同步過", color = sub)
+                switch("自動同步（打開 App 時下載、離開 App 時上傳）", G.autoSync) { G.autoSync = it }
+                button("⬆️ 現在上傳到雲端", primary = true) { gdo("已上傳到 Google 雲端") { G.pushNow(this@MainActivity) } }
+                button("⬇️ 從雲端下載設定") { gdo(null) { if (G.pullNow(this@MainActivity)) "已從 Google 雲端套用設定" else "雲端上還沒有設定，先按「上傳」" } }
+                button("登出 Google") { G.signOut(this@MainActivity); toast("已登出"); build() }
+            } else {
+                text("用 Google 帳號登入後，手機版和電腦版會自動同步同一份設定（人設、關鍵字回覆、轉真人、不回名單…）。不需要裝 Google 雲端硬碟。", color = sub)
+                text("登入時 Google 會列出一個勾選框「查看、建立及刪除此應用程式本身在您 Google 雲端硬碟中的設定資料」，一定要打勾再按「繼續」。", color = sub)
+                button("🔑 用 Google 帳號登入", primary = true) {
+                    toast("會打開瀏覽器：選 Google 帳號 → 勾選「雲端硬碟中的設定資料」→ 按「繼續」")
+                    G.signIn(this@MainActivity) { err ->
+                        runOnUiThread {
+                            if (err != null) toast(err) else {
+                                toast("登入成功，正在同步…")
+                                gdo(null) { if (G.pullNow(this@MainActivity)) "已套用雲端上的設定" else { G.pushNow(this@MainActivity); "已把手機設定上傳到雲端" } }
+                            }
+                            build()
+                        }
+                    }
+                }
+            }
+            text("只會存取本 App 自己的設定檔（Google 雲端硬碟的「應用程式資料」），看不到你雲端硬碟裡的其他檔案。API 金鑰不會上傳。", color = sub)
+            text("────── 手動備份 ──────", color = sub)
             button("☁️ 存成檔案（可選 Google 雲端）", primary = true) {
                 val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("application/json").putExtra(Intent.EXTRA_TITLE, "LINE-AI-設定.json")

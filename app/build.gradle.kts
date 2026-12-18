@@ -9,8 +9,11 @@ android {
         applicationId = "tw.local.lineai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "1.11.0"
+        versionCode = 21
+        versionName = "1.12.0"
+        // Google 登入用的用戶端（放在 GitHub Secrets，打包時才帶進來）
+        buildConfigField("String", "GOOGLE_CLIENT_ID", "\"${System.getenv("GOOGLE_CLIENT_ID") ?: ""}\"")
+        buildConfigField("String", "GOOGLE_CLIENT_SECRET", "\"${System.getenv("GOOGLE_CLIENT_SECRET") ?: ""}\"")
     }
     signingConfigs {
         create("release") {
@@ -31,6 +34,7 @@ android {
                 signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
+    buildFeatures { buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     lint { abortOnError = false; checkReleaseBuilds = false }
 }

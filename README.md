@@ -67,6 +67,15 @@ contentResolver.query(uri, null, null, null, null)?.use { c ->
 ## 授權
 本專案採 **GPLv3** 授權，為獨立開發。程式僅在本機運行；訊息內容會送到你自行設定的 AI 供應商（如 Google Gemini）以取得回覆，API 金鑰只存在你手機本機、不會上傳到其他地方。
 
+
+## v1.12.0：Google 帳號登入、手機和電腦自動同步
+
+- 在「⑨ Google 帳號同步・設定備份」按「🔑 用 Google 帳號登入」，會打開瀏覽器登入。登入時要**勾選「雲端硬碟中的設定資料」那一格**。
+- 登入後設定會自動同步：打開 App 時下載雲端的新設定，離開 App 時上傳手機上改過的設定。電腦版（line-pc-reply）登入同一個 Google 帳號，兩邊就是同一份設定。
+- 不需要 Google Play 服務，也不用裝 Google 雲端硬碟 App。
+- 權限只有 `drive.appdata`：只能讀寫本 App 自己的設定檔，看不到你雲端硬碟裡的其他檔案。API 金鑰不會上傳。
+- 隱私權說明：https://steve19860004.github.io/timeline-macrodroid-guide/privacy-lineai.html
+
 ## ☕ 支持開發・回報問題
 
 本工具永久免費、不鎖功能，大部分改進來自網友回報。
