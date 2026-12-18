@@ -21,7 +21,7 @@ class MainActivity : Activity() {
     private val pad by lazy { dp(16) }
     private lateinit var root: LinearLayout
 
-    companion object { private const val REQ_IMPORT = 7001 }
+    companion object { private const val REQ_IMPORT = 7001; private const val REQ_SAVE_CFG = 7002; private const val REQ_LOAD_CFG = 7003 }
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
@@ -351,7 +351,17 @@ class MainActivity : Activity() {
 
         // 9. 設定備份
         card("⑨ 設定備份（匯出／匯入）") {
-            text("把金鑰、人設、關鍵字規則等設定備份成一段文字，換機或重裝可還原。注意：匯出內容含 API 金鑰，請妥善保管、勿外流。", color = sub)
+            text("把人設、關鍵字規則等設定存成檔案，可以存到 Google 雲端硬碟；電腦版（LINE AI 回覆 電腦版）也能讀同一個檔案，設定一次兩邊通用。", color = sub)
+            button("☁️ 存成檔案（可選 Google 雲端）", primary = true) {
+                val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("application/json").putExtra(Intent.EXTRA_TITLE, "LINE-AI-設定.json")
+                try { startActivityForResult(i, REQ_SAVE_CFG) } catch (e: Exception) { toast("找不到檔案選擇器") }
+            }
+            button("☁️ 從檔案匯入（可選 Google 雲端）") {
+                val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                try { startActivityForResult(i, REQ_LOAD_CFG) } catch (e: Exception) { toast("找不到檔案選擇器") }
+            }
+            text("存檔案時不含 API 金鑰；匯入時會保留手機上原本的金鑰。下面的「複製到剪貼簿」才會包含金鑰，請妥善保管、勿外流。", color = sub)
             button("匯出設定（複製到剪貼簿）") {
                 val js = Prefs.exportJson()
                 (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
@@ -529,6 +539,20 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
+        if (res == RESULT_OK && req == REQ_SAVE_CFG) {
+            val uri = data?.data ?: return
+            val js = try { org.json.JSONObject(Prefs.exportJson()).apply { remove("apiKey") }.toString(2) } catch (e: Exception) { Prefs.exportJson() }
+            val ok = try { contentResolver.openOutputStream(uri, "wt")?.use { it.write(js.toByteArray(Charsets.UTF_8)) }; true } catch (e: Exception) { false }
+            toast(if (ok) "已存好設定檔" else "存檔失敗")
+            return
+        }
+        if (res == RESULT_OK && req == REQ_LOAD_CFG) {
+            val uri = data?.data ?: return
+            val raw = try { contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } } catch (e: Exception) { null }
+            if (raw.isNullOrBlank()) { toast("讀取失敗或檔案是空的"); return }
+            if (Prefs.importJson(raw.trimStart('\uFEFF'))) { toast("匯入成功"); build() } else toast("這個檔案不是正確的設定檔")
+            return
+        }
         if (req != REQ_IMPORT || res != RESULT_OK) return
         val uri = data?.data ?: return
         val raw = try { contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } } catch (e: Exception) { null }
