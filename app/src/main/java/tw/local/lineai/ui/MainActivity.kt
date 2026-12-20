@@ -37,6 +37,7 @@ class MainActivity : Activity() {
         build()
         val G = tw.local.lineai.core.GDrive
         if (G.signedIn(this) && G.autoSync) Thread {
+            runCatching { G.pcAutoActive(this) }
             val msg = runCatching { G.pullIfNewer(this) }.getOrNull()
             if (msg != null) runOnUiThread { toast(msg); build() }
         }.start()
@@ -45,7 +46,10 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         val G = tw.local.lineai.core.GDrive
-        if (G.signedIn(this) && G.autoSync) Thread { runCatching { G.pushIfChanged(applicationContext) } }.start()
+        if (G.signedIn(this) && G.autoSync) Thread {
+            runCatching { G.pushIfChanged(applicationContext) }
+            runCatching { G.pushCustomersIfChanged(applicationContext) }
+        }.start()
     }
 
     /** 在背景跑 Google 雲端動作，跑完顯示結果。 */
@@ -414,6 +418,9 @@ class MainActivity : Activity() {
                 switch("自動同步（打開 App 時下載、離開 App 時上傳）", G.autoSync) { G.autoSync = it }
                 button("⬆️ 現在上傳到雲端", primary = true) { gdo("已上傳到 Google 雲端") { G.pushNow(this@MainActivity) } }
                 button("⬇️ 從雲端下載設定") { gdo(null) { if (G.pullNow(this@MainActivity)) "已從 Google 雲端套用設定" else "雲端上還沒有設定，先按「上傳」" } }
+                switch("電腦版在自動回覆時，手機改成只擬稿（避免同一則回兩次）", G.yieldToPc) { G.yieldToPc = it; build() }
+                if (G.yieldToPc) text(if (G.pcLastSeen > 0 && System.currentTimeMillis() - G.pcLastSeen < 8 * 60_000L) "🖥️ 電腦版監看中（最近回報 " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.TAIWAN).format(java.util.Date(G.pcLastSeen)) + "）" else "🖥️ 電腦版目前沒有在自動回覆（或還沒檢查到）", color = sub)
+                switch("把「🔗 連接其他 App」的客人資料同步給電腦版（存到你自己的 Google 雲端）", G.shareCustomers) { G.shareCustomers = it }
                 button("登出 Google") { G.signOut(this@MainActivity); toast("已登出"); build() }
             } else {
                 text("用 Google 帳號登入後，手機版和電腦版會自動同步同一份設定（人設、關鍵字回覆、轉真人、不回名單…）。不需要裝 Google 雲端硬碟。", color = sub)

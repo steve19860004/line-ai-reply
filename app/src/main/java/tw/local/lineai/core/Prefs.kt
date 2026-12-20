@@ -251,6 +251,8 @@ object Prefs {
         put("replyGuard", replyGuard); put("loopGuard", loopGuard)
         put("industry", industry)
         put("partners", runCatching { JSONArray(sp.getString("partners", "[]")) }.getOrDefault(JSONArray()))
+        put("decisionEnabled", Decision.enabled); put("decisionTier", Decision.tierAck)
+        put("decisionUrgentTh", Decision.urgentTh); put("decisionSkipTh", Decision.skipTh); put("decisionCats", Decision.catsText)
     }.toString(2)
 
     /** 從匯出的 JSON 還原設定；成功回 true。 */
@@ -298,6 +300,11 @@ object Prefs {
         if (o.has("replyGuard")) replyGuard = o.getBoolean("replyGuard")
         if (o.has("loopGuard")) loopGuard = o.getBoolean("loopGuard")
         if (o.has("industry")) industry = o.getString("industry")
+        if (o.has("decisionEnabled")) Decision.enabled = o.getBoolean("decisionEnabled")
+        if (o.has("decisionTier")) Decision.tierAck = o.getString("decisionTier")
+        if (o.has("decisionUrgentTh")) Decision.urgentTh = o.getInt("decisionUrgentTh")
+        if (o.has("decisionSkipTh")) Decision.skipTh = o.getInt("decisionSkipTh")
+        if (o.has("decisionCats") && o.getString("decisionCats").isNotBlank()) Decision.catsText = o.getString("decisionCats")
         if (o.has("partners")) sp.edit().putString("partners", o.getJSONArray("partners").toString()).apply()
         true
     } catch (_: Exception) { false }

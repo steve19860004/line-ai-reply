@@ -9,8 +9,8 @@ android {
         applicationId = "tw.local.lineai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "1.13.0"
+        versionCode = 23
+        versionName = "1.14.0"
         // Google 登入用的用戶端（放在 GitHub Secrets，打包時才帶進來）
         buildConfigField("String", "GOOGLE_CLIENT_ID", "\"${System.getenv("GOOGLE_CLIENT_ID") ?: ""}\"")
         buildConfigField("String", "GOOGLE_CLIENT_SECRET", "\"${System.getenv("GOOGLE_CLIENT_SECRET") ?: ""}\"")

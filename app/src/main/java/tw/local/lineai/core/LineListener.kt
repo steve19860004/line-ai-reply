@@ -211,7 +211,9 @@ class LineListener : NotificationListenerService() {
                 contactRecent(title) >= LOOP_MAX -> "${LOOP_WINDOW_MS / 60000} 分鐘內已自動回對方 $LOOP_MAX 次，疑似跟機器人互回"
                 else -> null
             } else null
-            val autoAllowed = Prefs.autoSend && (act != null || a11yReady) && windowOk && !alreadyOnce && dayOk && guardWhy == null
+            val pcOn = Prefs.autoSend && runCatching { GDrive.pcAutoActive(this) }.getOrDefault(false)
+            if (pcOn) log("電腦版正在自動回覆，手機只擬稿（避免同一則回兩次）")
+            val autoAllowed = Prefs.autoSend && !pcOn && (act != null || a11yReady) && windowOk && !alreadyOnce && dayOk && guardWhy == null
 
             if (autoAllowed) {
                 // E：安全煞車（短時間自動回太多次 → 疑似迴圈，切回擬稿保護 LINE）

@@ -161,6 +161,71 @@ object GDrive {
         return parseTime(JSONObject(res).optString("modifiedTime"))
     }
 
+    // ---------- 其他檔案：客人資料、電腦版在線狀態 ----------
+    const val CUSTOMERS_FILE = "LINE-AI-customers.json"
+    const val PC_ALIVE_FILE = "LINE-AI-pc-alive.json"
+
+    private fun findName(ctx: Context, name: String): Remote? {
+        val q = enc("name='$name' and trashed=false")
+        val js = JSONObject(get("https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=$q&fields=files(id,modifiedTime)&orderBy=modifiedTime%20desc", token(ctx)))
+        val f = js.optJSONArray("files")?.optJSONObject(0) ?: return null
+        return Remote(f.getString("id"), parseTime(f.optString("modifiedTime")))
+    }
+
+    /** 整個覆蓋寫入一個 appData 檔案。 */
+    fun putFile(ctx: Context, name: String, content: String) {
+        val tk = token(ctx); val r = findName(ctx, name)
+        val body = content.toByteArray(Charsets.UTF_8)
+        if (r != null) send("PATCH", "https://www.googleapis.com/upload/drive/v3/files/${r.id}?uploadType=media", tk, "application/json; charset=utf-8", body)
+        else {
+            val b = "lineai${rand(8)}"
+            val meta = JSONObject().put("name", name).put("parents", org.json.JSONArray().put("appDataFolder")).toString()
+            val mp = ("--$b\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$meta\r\n--$b\r\nContent-Type: application/json\r\n\r\n").toByteArray() +
+                body + "\r\n--$b--\r\n".toByteArray()
+            send("POST", "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart", tk, "multipart/related; boundary=$b", mp)
+        }
+    }
+    fun getFile(ctx: Context, name: String): String? {
+        val r = findName(ctx, name) ?: return null
+        return get("https://www.googleapis.com/drive/v3/files/${r.id}?alt=media", token(ctx))
+    }
+
+    /** 把連接 App 的客人摘要同步給電腦版（有變才上傳）。 */
+    var shareCustomers: Boolean
+        get() = sp(tw.local.lineai.App.app).getBoolean("share_customers", true)
+        set(v) { sp(tw.local.lineai.App.app).edit().putBoolean("share_customers", v).apply() }
+    fun pushCustomersIfChanged(ctx: Context): Int {
+        if (!signedIn(ctx) || !shareCustomers) return -1
+        val all = Partners.allContexts(ctx)
+        if (all.length() == 0) return 0
+        val txt = JSONObject().put("updatedAt", System.currentTimeMillis()).put("customers", all).toString()
+        val h = md5(all.toString())
+        if (h == sp(ctx).getString("cust_hash", "")) return all.length()
+        putFile(ctx, CUSTOMERS_FILE, txt)
+        sp(ctx).edit().putString("cust_hash", h).apply()
+        return all.length()
+    }
+
+    /** 電腦版在監看而且是全自動 → 手機讓給電腦，只擬稿（避免重複回）。結果快取 2 分鐘。 */
+    var yieldToPc: Boolean
+        get() = sp(tw.local.lineai.App.app).getBoolean("yield_pc", true)
+        set(v) { sp(tw.local.lineai.App.app).edit().putBoolean("yield_pc", v).apply() }
+    @Volatile private var pcCheckedAt = 0L
+    @Volatile var pcLastSeen = 0L; private set
+    @Volatile private var pcAuto = false
+    fun pcAutoActive(ctx: Context): Boolean {
+        if (!yieldToPc || !signedIn(ctx)) return false
+        val now = System.currentTimeMillis()
+        if (now - pcCheckedAt > 120_000L) {
+            pcCheckedAt = now
+            runCatching {
+                val o = JSONObject(getFile(ctx, PC_ALIVE_FILE) ?: "{}")
+                pcLastSeen = o.optLong("at", 0); pcAuto = o.optBoolean("auto", false) && o.optBoolean("alive", false)
+            }
+        }
+        return pcAuto && now - pcLastSeen < 8 * 60_000L
+    }
+
     // ---------- 同步邏輯（手機版與電腦版一樣）----------
     private fun localJson(): JSONObject = JSONObject(Prefs.exportJson()).apply { remove("apiKey") }
     private fun localHash(): String = md5(localJson().toString())

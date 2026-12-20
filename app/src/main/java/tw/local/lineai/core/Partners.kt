@@ -110,6 +110,25 @@ object Partners {
         return out.toString().trim()
     }
 
+    /** 所有連接的 App 提供的全部客人摘要（同步給電腦版用）：name → 「【App】摘要」 */
+    fun allContexts(ctx: Context): JSONObject {
+        val out = JSONObject()
+        for (p in load(ctx)) {
+            if (!p.enabled || !p.useCtx || p.ctxAuthority.isBlank()) continue
+            runCatching {
+                ctx.contentResolver.query(Uri.parse("content://${p.ctxAuthority}/all"), null, null, null, null)?.use { c ->
+                    while (c.moveToNext()) {
+                        val n = c.getString(0) ?: continue; val t = c.getString(1) ?: continue
+                        if (n.isBlank() || t.isBlank()) continue
+                        val prev = out.optString(n)
+                        out.put(n, (if (prev.isNotEmpty()) prev + "\n" else "") + "【${p.name}】" + t.take(800))
+                    }
+                }
+            }
+        }
+        return out
+    }
+
     /** 有任何一個開著的 App 需要這則訊息（讀畫面備份聊天列表時用，避免把整個列表都存起來）。 */
     fun anyWants(ctx: Context, text: String) = load(ctx).any { it.enabled && matches(it, text) }
 }
