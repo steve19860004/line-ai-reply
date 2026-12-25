@@ -12,6 +12,18 @@
         <package android:name="tw.local.aircon" />
     </queries>
 
+    <!-- 自動恢復用：開機恢復、重新打開無障礙（要另外授權）、提醒、省電不限制 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <!-- 自動恢復的互相守護：看得到這些 App 才能叫醒它們 -->
+    <queries>
+        <package android:name="tw.local.enhancer" />
+        <package android:name="tw.local.timeline" />
+        <package android:name="com.steve.linecallrec" />
+        <package android:name="tw.local.voicectl" />
+        <package android:name="tw.local.manga" />
+        <package android:name="tw.local.riftscan" />
+    </queries>
     <application
         android:name=".App"
         android:allowBackup="false"
@@ -76,5 +88,26 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        <!-- 黑盒子：記錄 App 什麼時候、為什麼被關掉（說明見 BlackBox.java） -->
+        <provider
+            android:name="tw.local.blackbox.BlackBox$Init"
+            android:authorities="${applicationId}.blackbox"
+            android:exported="true" />
+        <activity
+            android:name="tw.local.blackbox.BlackBox$Screen"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
+            android:exported="false"
+            android:label="黑盒子"
+            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
+        <!-- 自動恢復：使用者打開後才會啟用（說明見 Guard.java） -->
+        <receiver
+            android:name="tw.local.blackbox.Guard$Tick"
+            android:enabled="false"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

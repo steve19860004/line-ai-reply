@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, blackbox ]   # blackbox＝測試分支：只編譯，不發佈
   workflow_dispatch:
 
 permissions:
@@ -46,6 +46,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
+          retention-days: 3
           name: e2e-logs
           path: |
             fakeline.log
@@ -91,9 +92,11 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk out/LineAiReply.apk
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 3
           name: LineAiReply-build${{ github.run_number }}
           path: out/*.apk
       - uses: softprops/action-gh-release@v2
+        if: github.ref == 'refs/heads/main'
         with:
           tag_name: build-${{ github.run_number }}
           name: 第 ${{ github.run_number }} 版自動編譯

@@ -98,6 +98,7 @@ class MainActivity : Activity() {
             switch("常駐保護（通知列常駐一個小圖示，避免系統在背景把自動回覆停掉；小米／vivo 建議開）", Prefs.keepAlive) {
                 Prefs.keepAlive = it; tw.local.lineai.core.KeepAlive.sync(this@MainActivity)
             }
+            button("🛟 自動恢復・黑盒子（隔天失效請開這個）") { tw.local.blackbox.BlackBox.open(this@MainActivity) }
             val crash = Prefs.lastCrash
             if (crash.isNotEmpty()) {
                 text("⚠️ 上次當掉的紀錄（請截圖回報）：\n$crash", color = bad)
@@ -476,6 +477,7 @@ class MainActivity : Activity() {
         card("☕ 支持開發・回報問題") {
             text("本 App 永久免費、不鎖功能。大部分改進來自網友回報；覺得好用的話，歡迎請開發者喝杯咖啡，讓工具繼續更新。", color = sub)
             button("☕ 支持開發（贊助）", primary = true) { openUrl("https://steve19860004.github.io/timeline-macrodroid-guide/support.html?app=lineai") }
+            button("🛟 黑盒子・自動恢復（查為什麼失效）") { tw.local.blackbox.BlackBox.open(this@MainActivity) }
             button("🐞 回報 bug") { openUrl("https://github.com/steve19860004/line-ai-reply/issues/new?template=bug.yml") }
             button("💡 提功能建議") { openUrl("https://github.com/steve19860004/line-ai-reply/issues/new?template=feature.yml") }
         }
