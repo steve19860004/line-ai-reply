@@ -124,7 +124,7 @@ class LineListener : NotificationListenerService() {
             // 決策模型分流（Gemini Decision 2）：先快速分類；失敗回 null → 照原本關鍵字與流程
             val dec = Decision.classify(text)
             val decUrgent = dec != null && dec.urgentP >= Decision.urgentTh / 100.0
-            val decSkip = dec != null && !decUrgent && !urgentHit && dec.sure &&
+            val decSkip = dec != null && (dec.top.name == "廣告" || !Ai.isAsking(text)) && !decUrgent && !urgentHit && dec.sure &&
                 dec.top.role == "skip" && dec.topP >= Decision.skipTh / 100.0
             if (dec != null) {
                 MsgStore.tag(this, title, text, dec.label())
@@ -200,7 +200,11 @@ class LineListener : NotificationListenerService() {
                         }
                         val ai = if (v.skip && kw != null) kw else Ai.reply(text, title, buildHistory(this, title, text)).getOrElse { log("AI 失敗：${it.message}"); return@job }
                         if (ai.isBlank()) {
-                            if (kw != null) kw else { log("「$title」AI 判斷不回(空回覆)"); return@job }
+                            if (kw != null) kw else {
+                                if (Ai.isAsking(text)) postHandoff(this, title, text, "AI 不知道怎麼回", open0(msgKey, openIntent))
+                                else log("「$title」AI 判斷不回(空回覆)")
+                                return@job
+                            }
                         } else { if (!(v.skip && kw != null)) fromAi = true; ai }
                     }
                 }

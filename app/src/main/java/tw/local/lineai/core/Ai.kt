@@ -16,9 +16,13 @@ object Ai {
      * 回傳 AI 回覆文字；失敗回 Result.failure。空字串代表「不回」。history 為前後文（可空）。
      * 依 Prefs.aiMode 決定用雲端、本機，或其中一個失敗時自動換另一個。
      */
+    fun isAsking(t: String) = Regex("[?？]|嗎|什麼|怎麼|怎樣|多少|哪|為什麼|何時|幾點|請問|記得|能不能|可不可以|有沒有").containsMatchIn(t)
+    private const val MUST_REPLY = "\n（補充規則，優先於上面的人設：對方在問問題，或提到以前說過、答應過的事，一定要回一句，不可以略過。" +
+        "以前的對話裡查得到就照實簡短說出來；查不到或不確定，就客氣地請對方說清楚一點，或說會請本人確認，絕對不要編造承諾、時間或價格。只有純客套結尾或廣告才回空字串）"
+
     fun reply(incoming: String, sender: String, history: String = ""): Result<String> {
         val known = runCatching { Partners.customerContext(App.app, sender) }.getOrDefault("")
-        val sys = Prefs.persona + "\n（對方暱稱：$sender）" +
+        val sys = Prefs.persona + "\n（對方暱稱：$sender）" + MUST_REPLY +
             (if (known.isNotBlank()) "\n\n（以下是你在其他工具裡對這位客人的紀錄，可以自然用上，例如稱呼、他的設備或上次服務；" +
                 "不要整段念出來、不要提到資料從哪裡來、不要編造紀錄裡沒有的事）\n$known" else "")
         val user = if (history.isNotBlank())
