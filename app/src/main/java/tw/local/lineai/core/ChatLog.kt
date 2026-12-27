@@ -33,6 +33,7 @@ object ChatLog {
         if (!Prefs.useContext || name.isBlank() || text.isBlank()) return
         runCatching {
             val old = load(ctx, name)
+            if (!me && old.takeLast(3).any { it.me && it.text == flat(text) }) return   // LINE 把我剛送出的那句又更新到通知，不是對方說的
             save(ctx, name, old + Line(today(), me, text))
         }
     }
