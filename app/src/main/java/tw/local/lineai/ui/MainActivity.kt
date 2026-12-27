@@ -791,13 +791,13 @@ class MainActivity : Activity() {
         field("急件門檻 %（機率達到就推播提醒、優先處理）", D.urgentTh.toString(), number = true) { D.urgentTh = it.toIntOrNull() ?: 80 }
         field("略過門檻 %（閒聊／廣告機率達到就不送 AI）", D.skipTh.toString(), number = true) { D.skipTh = it.toIntOrNull() ?: 85 }
         field("分類清單（每行：名稱｜急件／回覆／略過｜說明）", D.catsText, lines = 6) { D.catsText = it }
-        button("還原預設六類") { D.catsText = D.toText(D.DEFAULT_CATS); toast("已還原"); build() }
+        button("還原預設七類") { D.catsText = D.toText(D.DEFAULT_CATS); toast("已還原"); build() }
         text("本月分流呼叫：約 ${D.monthCount()} 次（失敗 ${D.failCount()} 次）・平均 ${D.avgMs()} 毫秒。分類結果會記在 ⑤ 訊息備份裡，方便檢查誤判。", color = sub)
-        button("🧪 跑 30 則驗收測試（會呼叫 30 次，不會回覆任何人）") {
+        button("🧪 跑 35 則驗收測試（會呼叫 35 次，不會回覆任何人）") {
             if (tw.local.lineai.core.Prefs.apiKey.isBlank()) { toast("先填 Gemini API Key"); return@button }
             val dlg = android.app.ProgressDialog(this@MainActivity).apply { setMessage("測試中…"); setCancelable(false); show() }
             Thread {
-                val rep = runCatching { D.runTests { n -> runOnUiThread { dlg.setMessage("測試中… $n / 30") } } }.getOrElse { "測試失敗：${it.message}" }
+                val rep = runCatching { D.runTests { n -> runOnUiThread { dlg.setMessage("測試中… $n / 35") } } }.getOrElse { "測試失敗：${it.message}" }
                 runOnUiThread { dlg.dismiss(); showText("決策分流驗收結果", rep); build() }
             }.start()
         }

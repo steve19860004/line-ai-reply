@@ -31,6 +31,7 @@ object Decision {
     val DEFAULT_CATS = listOf(
         Cat("急件", "urgent", "Urgent: needs help today, e.g. water leaking now, equipment dead or smoking, safety risk, customer begging for same-day service."),
         Cat("報修", "reply", "Repair or service request without same-day urgency, including messages that say it is not urgent."),
+        Cat("清洗保養", "reply", "Request for cleaning, washing or regular maintenance of equipment or premises, e.g. wanting an air conditioner washed, with nothing broken. If the message asks how much it costs, it is a price question instead."),
         Cat("詢價", "reply", "Asking price, cost, estimate, warranty or what the price includes."),
         Cat("預約", "reply", "Scheduling, rescheduling, confirming an appointment, or asking whether the technician has arrived."),
         Cat("閒聊", "skip", "Greeting, thanks, acknowledgement like OK/received, small talk, compliments, sticker-like text."),
@@ -56,8 +57,13 @@ object Decision {
 
     /** 分類清單，每行「名稱｜急件/回覆/略過｜說明」。 */
     var catsText: String
-        get() = sp(tw.local.lineai.App.app).getString("cats", null) ?: toText(DEFAULT_CATS)
+        get() = sp(tw.local.lineai.App.app).getString("cats", null)?.takeUnless { isOldDefault(it) } ?: toText(DEFAULT_CATS)
         set(v) { sp(tw.local.lineai.App.app).edit().putString("cats", v).apply() }
+    /** v1.16.0 以前的預設六類：存過的人自動換成新的預設（自己改過的不動）。 */
+    private fun isOldDefault(t: String): Boolean {
+        fun norm(x: String) = x.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        return norm(t) == norm(toText(DEFAULT_CATS.filter { it.name != "清洗保養" }))
+    }
     fun toText(l: List<Cat>) = l.joinToString("\n") { "${it.name}｜${roleZh(it.role)}｜${it.desc}" }
     fun roleZh(r: String) = when (r) { "urgent" -> "急件"; "skip" -> "略過"; else -> "回覆" }
     fun cats(): List<Cat> {
@@ -146,7 +152,7 @@ object Decision {
         }
     }
 
-    // ---------- 驗收測試（30 則）----------
+    // ---------- 驗收測試（35 則）----------
     data class Case(val text: String, val expect: String)  // expect＝預設分類名稱
     val TESTS = listOf(
         Case("冷氣一直滴水，地板都濕了，今天能來嗎", "急件"), Case("壓縮機好像燒了，有焦味", "急件"),
@@ -163,10 +169,12 @@ object Decision {
         Case("哈哈你講話很幽默", "閒聊"), Case("讚", "閒聊"),
         Case("限時優惠！貸款免保人加 LINE", "廣告"), Case("您中獎了，點連結領取", "廣告"),
         Case("投資股票保證獲利，老師帶單", "廣告"), Case("兼職在家月入十萬", "廣告"),
-        Case("您的包裹異常，請點此確認", "廣告")
+        Case("您的包裹異常，請點此確認", "廣告"),
+        Case("我想要洗冷氣", "清洗保養"), Case("冷氣兩年沒洗了，想約保養", "清洗保養"), Case("家裡三台分離式要清洗", "清洗保養"),
+        Case("可以幫忙清洗吊隱式冷氣嗎", "清洗保養"), Case("想做年度保養", "清洗保養")
     )
 
-    /** 跑 30 則測試，回報告文字。progress 回報進度。不計入統計以外的任何地方，也不會回覆任何人。 */
+    /** 跑 35 則測試，回報告文字。progress 回報進度。不計入統計以外的任何地方，也不會回覆任何人。 */
     fun runTests(progress: (Int) -> Unit): String {
         val uTh = urgentTh / 100.0; val sTh = skipTh / 100.0
         val sb = StringBuilder()
