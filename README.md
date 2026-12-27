@@ -2,6 +2,8 @@
 
 免 root 的手機端 LINE 自動回覆：讀到 LINE 新訊息 → 交給雲端 AI 產生回覆 → 用通知自帶的「回覆」動作（RemoteInput）直接送出，**不用打開 LINE**。
 
+> **有 Windows 電腦的話，建議以[電腦版](https://github.com/steve19860004/line-pc-reply)為主、手機版補位：** 電腦版能自動往回讀每位聯絡人的舊對話；手機版要自己匯入聊天記錄。沒有電腦也能單獨用。[兩版比較](https://steve19860004.github.io/timeline-macrodroid-guide/linepc.html)
+
 ## 運作方式
 1. **通知讀取權限** 讀到 LINE 新訊息（需 LINE 開通知且開「顯示訊息內容」）。
 2. 交給 **AI**（Gemini 或 OpenAI 相容端點，你提供金鑰）依你的語氣產生回覆。
