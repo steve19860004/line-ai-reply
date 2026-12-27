@@ -26,6 +26,9 @@ class App : Application() {
         private val main = Handler(Looper.getMainLooper())
         private val pool = Executors.newFixedThreadPool(4)
         fun bg(block: () -> Unit) { pool.execute { runCatching(block) } }
+        // 等電腦版處理時會卡住幾十秒，用另一組執行緒，免得很多人同時傳訊息時拖住其他工作
+        private val waitPool = Executors.newFixedThreadPool(16)
+        fun bgWait(block: () -> Unit) { waitPool.execute { runCatching(block) } }
         fun ui(block: () -> Unit) {
             main.post { runCatching(block).onFailure { tw.local.lineai.core.LineListener.log("畫面處理出錯：${it.message?.take(60)}") } }
         }

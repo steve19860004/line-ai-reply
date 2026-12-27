@@ -38,7 +38,7 @@ class MainActivity : Activity() {
         build()
         val G = tw.local.lineai.core.GDrive
         if (G.signedIn(this) && G.autoSync) Thread {
-            runCatching { G.pcAutoActive(this) }
+            runCatching { if (G.yieldToPc) G.fetchPc(this) }
             val msg = runCatching { G.pullIfNewer(this) }.getOrNull()
             if (msg != null) runOnUiThread { toast(msg); build() }
         }.start()
@@ -435,11 +435,13 @@ class MainActivity : Activity() {
                 text("✅ 已登入 Google：${G.email(this@MainActivity).ifBlank { "（帳號）" }}")
                 val ls = G.lastSync(this@MainActivity)
                 text(if (ls > 0) "上次同步：" + java.text.SimpleDateFormat("M/d HH:mm", java.util.Locale.TAIWAN).format(java.util.Date(ls)) else "還沒同步過", color = sub)
+                text("「全自動送出／擬稿」每台裝置各自設定，不會同步。", color = sub)
                 switch("自動同步（打開 App 時下載、離開 App 時上傳）", G.autoSync) { G.autoSync = it }
                 button("⬆️ 現在上傳到雲端", primary = true) { gdo("已上傳到 Google 雲端") { G.pushNow(this@MainActivity) } }
                 button("⬇️ 從雲端下載設定") { gdo(null) { if (G.pullNow(this@MainActivity)) "已從 Google 雲端套用設定" else "雲端上還沒有設定，先按「上傳」" } }
-                switch("電腦版在自動回覆時，手機改成只擬稿（避免同一則回兩次）", G.yieldToPc) { G.yieldToPc = it; build() }
-                if (G.yieldToPc) text(if (G.pcLastSeen > 0 && System.currentTimeMillis() - G.pcLastSeen < 8 * 60_000L) "🖥️ 電腦版監看中（最近回報 " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.TAIWAN).format(java.util.Date(G.pcLastSeen)) + "）" else "🖥️ 電腦版目前沒有在自動回覆（或還沒檢查到）", color = sub)
+                switch("和電腦版分工：電腦先回，沒回才由手機補位（避免同一則回兩次）", G.yieldToPc) { G.yieldToPc = it; build() }
+                if (G.yieldToPc) field("最多等電腦版幾秒（20～180）", G.pcWaitSec.toString(), number = true) { G.pcWaitSec = it.toIntOrNull() ?: 45 }
+                if (G.yieldToPc) text(if (G.pcLooksActive()) "🖥️ 電腦版監看中（最近回報 " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.TAIWAN).format(java.util.Date(G.pcLastSeen)) + "）" else "🖥️ 電腦版目前沒有在自動回覆（或還沒檢查到）", color = sub)
                 switch("把「🔗 連接其他 App」的客人資料同步給電腦版（存到你自己的 Google 雲端）", G.shareCustomers) { G.shareCustomers = it }
                 button("登出 Google") { G.signOut(this@MainActivity); toast("已登出"); build() }
             } else {

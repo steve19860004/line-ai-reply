@@ -146,7 +146,7 @@ object GDrive {
         val r = find(ctx)
         val merged = if (r != null) runCatching { JSONObject(get("https://www.googleapis.com/drive/v3/files/${r.id}?alt=media", tk)) }.getOrDefault(JSONObject()) else JSONObject()
         local.keys().forEach { k -> merged.put(k, local.get(k)) }
-        merged.remove("apiKey")
+        merged.remove("apiKey"); merged.remove("autoSend")
         merged.put("updatedBy", "phone"); merged.put("updatedAt", System.currentTimeMillis())
         val body = merged.toString(2).toByteArray(Charsets.UTF_8)
         val res = if (r != null) {
@@ -206,30 +206,84 @@ object GDrive {
         return all.length()
     }
 
-    /** 電腦版在監看而且是全自動 → 手機讓給電腦，只擬稿（避免重複回）。結果快取 2 分鐘。 */
+    // ---------- 和電腦版分工：電腦先回，手機補位 ----------
+    // 電腦版把「在不在監看」和「最近處理過哪些對話」寫在同一個檔案；手機收到訊息先等它，沒處理才由手機回。
+    // 檔案裡只有名稱和訊息的雜湊值，沒有客人姓名和對話內容。
     var yieldToPc: Boolean
         get() = sp(tw.local.lineai.App.app).getBoolean("yield_pc", true)
         set(v) { sp(tw.local.lineai.App.app).edit().putBoolean("yield_pc", v).apply() }
-    @Volatile private var pcCheckedAt = 0L
-    @Volatile var pcLastSeen = 0L; private set
-    @Volatile private var pcAuto = false
-    /** 只看上次查到的結果，不連網（給擬稿時判斷用）。 */
-    fun pcActiveCached() = yieldToPc && pcAuto && System.currentTimeMillis() - pcLastSeen < 8 * 60_000L
-    fun pcAutoActive(ctx: Context): Boolean {
-        if (!yieldToPc || !signedIn(ctx)) return false
-        val now = System.currentTimeMillis()
-        if (now - pcCheckedAt > 120_000L) {
-            pcCheckedAt = now
-            runCatching {
-                val o = JSONObject(getFile(ctx, PC_ALIVE_FILE) ?: "{}")
-                pcLastSeen = o.optLong("at", 0); pcAuto = o.optBoolean("auto", false) && o.optBoolean("alive", false)
-            }
+    /** 最多等電腦版幾秒，超過就由手機補位。 */
+    var pcWaitSec: Int
+        get() = sp(tw.local.lineai.App.app).getInt("pc_wait", 45)
+        set(v) { sp(tw.local.lineai.App.app).edit().putInt("pc_wait", v.coerceIn(20, 180)).apply() }
+    val pcLastSeen: Long get() = sp(tw.local.lineai.App.app).getLong("pc_seen", 0)
+    private val pcLastAuto: Boolean get() = sp(tw.local.lineai.App.app).getBoolean("pc_auto", false)
+    fun pcLooksActive() = pcLastAuto && System.currentTimeMillis() - pcLastSeen < PC_FRESH_MS
+    private const val PC_FRESH_MS = 8 * 60_000L
+    @Volatile private var pcFileId = ""
+
+    enum class Pc { NONE, DONE, HANDOFF, DRAFT, UNKNOWN, TAKEOVER, SUPERSEDED }
+
+    /** 讀電腦版的狀態檔；連不上會丟例外，沒有檔案回空的。 */
+    fun fetchPc(ctx: Context): JSONObject {
+        var raw: String? = null
+        if (pcFileId.isNotEmpty()) raw = try {
+            get("https://www.googleapis.com/drive/v3/files/$pcFileId?alt=media", token(ctx))
+        } catch (e: HttpErr) { if (e.code != 404) throw e; pcFileId = ""; null }
+        if (raw == null) {
+            val r = findName(ctx, PC_ALIVE_FILE)
+            if (r != null) { pcFileId = r.id; raw = get("https://www.googleapis.com/drive/v3/files/${r.id}?alt=media", token(ctx)) }
         }
-        return pcAuto && now - pcLastSeen < 8 * 60_000L
+        val o = JSONObject((raw ?: "{}").trimStart('\uFEFF'))
+        sp(ctx).edit().putLong("pc_seen", o.optLong("at", 0))
+            .putBoolean("pc_auto", o.optBoolean("auto", false) && o.optBoolean("alive", false)).apply()
+        return o
+    }
+
+    /** 兩邊算法要一樣：只留文字和數字、轉小寫，再取 MD5（全是表情符號就用原文）。 */
+    fun claimKey(s: String): String = md5(s.filter { it.isLetterOrDigit() }.lowercase(java.util.Locale.ROOT).ifEmpty { s.trim() })
+
+    /**
+     * 等電腦版處理這則訊息，回報手機該怎麼做。會卡住執行緒最多 pcWaitSec 秒，只能在背景呼叫。
+     * newer：同一個人是不是又傳了更新的訊息（是的話交給新的那則處理，免得補位時一次回好幾句）。
+     */
+    fun waitForPc(ctx: Context, title: String, text: String, arrivedAt: Long, newer: () -> Boolean): Pc {
+        if (!yieldToPc || !signedIn(ctx)) return Pc.NONE
+        val key = claimKey(title); val msg = claimKey(text)
+        var o = try { fetchPc(ctx) } catch (e: Exception) {
+            // 查不到：電腦版最近半天有在自動回 → 不冒險，只擬稿；否則當作沒有電腦版
+            return if (pcLastAuto && System.currentTimeMillis() - pcLastSeen < 12 * 3600_000L) Pc.UNKNOWN else Pc.NONE
+        }
+        var failed = false
+        while (true) {
+            if (!failed) {
+                val c = o.optJSONObject("items")?.optJSONObject(key)
+                if (c != null) {
+                    val at = c.optLong("at")
+                    val mine = at >= arrivedAt - 2000 || (c.optString("m") == msg && at > arrivedAt - 180_000L)
+                    if (mine) when (c.optString("r")) {
+                        "done" -> return Pc.DONE
+                        "handoff" -> return Pc.HANDOFF
+                        "draft", "busy" -> return Pc.DRAFT
+                        "fail" -> return if (newer()) Pc.SUPERSEDED else Pc.TAKEOVER
+                    }
+                }
+                if (!pcLooksActive()) return Pc.NONE
+                if (!o.has("items")) return Pc.DRAFT   // 舊版電腦版不會回報處理結果，維持只擬稿
+            }
+            val left = arrivedAt + pcWaitSec * 1000L - System.currentTimeMillis()
+            if (left <= 0) return when { newer() -> Pc.SUPERSEDED; failed -> Pc.UNKNOWN; else -> Pc.TAKEOVER }
+            try { Thread.sleep(left.coerceIn(500L, 8000L)) } catch (_: Exception) {}
+            failed = try { o = fetchPc(ctx); false } catch (e: Exception) { true }
+        }
     }
 
     // ---------- 同步邏輯（手機版與電腦版一樣）----------
-    private fun localJson(): JSONObject = JSONObject(Prefs.exportJson()).apply { remove("apiKey") }
+    private fun localJson(): JSONObject = JSONObject(Prefs.exportJson()).apply { remove("apiKey"); remove("autoSend") }
+    /** 「全自動／擬稿」和金鑰是每台裝置自己的，不從雲端套用。 */
+    private fun importCloud(raw: String): Boolean = runCatching {
+        Prefs.importJson(JSONObject(raw.trimStart('\uFEFF')).apply { remove("apiKey"); remove("autoSend") }.toString())
+    }.getOrDefault(false)
     private fun localHash(): String = md5(localJson().toString())
 
     /** 打開 App 時：雲端比上次同步新 → 套用雲端設定。回傳要顯示的訊息（沒事回 null）。 */
@@ -239,7 +293,7 @@ object GDrive {
         val r = find(ctx) ?: return null
         if (r.modified <= p.getLong("seen_remote", 0)) return null
         val raw = get("https://www.googleapis.com/drive/v3/files/${r.id}?alt=media", token(ctx))
-        val ok = Prefs.importJson(raw.trimStart('\uFEFF'))
+        val ok = importCloud(raw)
         if (!ok) return null
         p.edit().putLong("seen_remote", r.modified).putString("hash", localHash()).putLong("last_sync", System.currentTimeMillis()).apply()
         val by = runCatching { JSONObject(raw).optString("updatedBy") }.getOrDefault("")
@@ -264,7 +318,7 @@ object GDrive {
     }
     fun pullNow(ctx: Context): Boolean {
         val (raw, mod) = download(ctx) ?: return false
-        if (!Prefs.importJson(raw.trimStart('\uFEFF'))) throw IllegalStateException("雲端上的設定檔格式不對")
+        if (!importCloud(raw)) throw IllegalStateException("雲端上的設定檔格式不對")
         sp(ctx).edit().putLong("seen_remote", mod).putString("hash", localHash()).putLong("last_sync", System.currentTimeMillis()).apply()
         return true
     }

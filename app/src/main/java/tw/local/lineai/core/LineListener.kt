@@ -115,9 +115,11 @@ class LineListener : NotificationListenerService() {
         if (action != null) actionByMsg[msgKey] = action
         if (openIntent != null) openByMsg[msgKey] = openIntent
         inFlight[msgKey] = InFlight(now, msgTime)
+        latestAt[title] = now
 
         log("收到「$title」：$text → 處理中…")
-        App.bg {
+        val run: (() -> Unit) -> Unit = if (GDrive.yieldToPc && GDrive.signedIn(this)) App::bgWait else App::bg
+        run {
             // 決策模型分流（Gemini Decision 2）：先快速分類；失敗回 null → 照原本關鍵字與流程
             val dec = Decision.classify(text)
             val decUrgent = dec != null && dec.urgentP >= Decision.urgentTh / 100.0
@@ -131,19 +133,31 @@ class LineListener : NotificationListenerService() {
             if (decUrgent && !urgentHit) postUrgent(this, title, text, open0(msgKey, openIntent))
             // 急件不等，馬上處理
             if (!decUrgent) try { Thread.sleep(Prefs.delaySec * 1000L + waitMore) } catch (_: Exception) {}
-            if (!Prefs.enabled) return@bg
+            if (!Prefs.enabled) return@run
 
             // 安靜期：已經轉真人的對話，AI 先不插話（你在接手）
             Prefs.mutedMap()[title]?.let { until ->
                 val left = ((until - System.currentTimeMillis()) / 60_000L + 1).coerceAtLeast(1)
-                log("「$title」真人接手中（還有約 $left 分鐘），AI 不插話"); return@bg
+                log("「$title」真人接手中（還有約 $left 分鐘），AI 不插話"); return@run
+            }
+
+            // 和電腦版分工：電腦先回，等不到才由手機補位
+            var pcDraftOnly = false
+            when (waitPc(title, text, now)) {
+                GDrive.Pc.NONE -> {}
+                GDrive.Pc.DONE -> { log("🖥️「$title」電腦版已經處理，手機不回"); FollowUp.done(title); return@run }
+                GDrive.Pc.HANDOFF -> { postHandoff(this, title, text, "電腦版判斷要你親自回", open0(msgKey, openIntent)); return@run }
+                GDrive.Pc.SUPERSEDED -> { log("「$title」又傳了新訊息，併到新的那則一起處理"); return@run }
+                GDrive.Pc.DRAFT -> { pcDraftOnly = true; log("🖥️「$title」電腦版留給你決定，手機只擬稿") }
+                GDrive.Pc.UNKNOWN -> { pcDraftOnly = true; log("☁️ 查不到電腦版狀態，「$title」先只擬稿，避免重複回") }
+                GDrive.Pc.TAKEOVER -> log("📱 電腦版沒有回「$title」，由手機補位")
             }
 
             // 交給你處理：找真人、抱怨、議價、退款、取消這類，不自動回，改通知本人（最優先，外出模式也一樣）
             var ackText: String? = null
             Triage.handoffKeyword(text)?.let { kw ->
                 postHandoff(this, title, text, "關鍵字「$kw」", open0(msgKey, openIntent))
-                ackText = handoffAckOrNull() ?: return@bg
+                ackText = handoffAckOrNull() ?: return@run
             }
 
             // 新朋友歡迎語：第一次遇到這個對話 → 先回歡迎語（之後正常流程）
@@ -158,7 +172,7 @@ class LineListener : NotificationListenerService() {
                     log("外出模式 →「${Prefs.awayText}」"); Prefs.awayText
                 }
                 decSkip && matchKeyword(text) == null -> {
-                    log("「$title」分流判斷為「${dec!!.top.name}」，略過不回（未送 AI）"); return@bg
+                    log("「$title」分流判斷為「${dec!!.top.name}」，略過不回（未送 AI）"); return@run
                 }
                 Prefs.welcomeEnabled && isNew && Prefs.welcomeText.isNotBlank() -> {
                     log("新朋友「$title」→ 歡迎語"); Prefs.welcomeText
@@ -175,17 +189,17 @@ class LineListener : NotificationListenerService() {
                             log("「$title」「${text.take(20)}」分類：${v.label}（${v.by}）→ ${if (v.handoff) "交給你" else if (v.skip) "不回" else "要回"}")
                         if (v.handoff) {
                             postHandoff(this, title, text, "${v.by}判斷：${v.label}", open0(msgKey, openIntent))
-                            val ack = handoffAckOrNull() ?: return@bg
+                            val ack = handoffAckOrNull() ?: return@run
                             log("「$title」轉真人 → 先回「$ack」")
                             return@h ack
                         }
                         if (v.skip) {
                             if (kw != null) { log("過濾判斷不用回，但有關鍵字 →「$kw」") }
-                            else { log("「$title」判斷不需回覆，略過（未送 AI）"); return@bg }
+                            else { log("「$title」判斷不需回覆，略過（未送 AI）"); return@run }
                         }
-                        val ai = if (v.skip && kw != null) kw else Ai.reply(text, title, buildHistory(this, title)).getOrElse { log("AI 失敗：${it.message}"); return@bg }
+                        val ai = if (v.skip && kw != null) kw else Ai.reply(text, title, buildHistory(this, title)).getOrElse { log("AI 失敗：${it.message}"); return@run }
                         if (ai.isBlank()) {
-                            if (kw != null) kw else { log("「$title」AI 判斷不回(空回覆)"); return@bg }
+                            if (kw != null) kw else { log("「$title」AI 判斷不回(空回覆)"); return@run }
                         } else { if (!(v.skip && kw != null)) fromAi = true; ai }
                     }
                 }
@@ -212,9 +226,7 @@ class LineListener : NotificationListenerService() {
                 contactRecent(title) >= LOOP_MAX -> "${LOOP_WINDOW_MS / 60000} 分鐘內已自動回對方 $LOOP_MAX 次，疑似跟機器人互回"
                 else -> null
             } else null
-            val pcOn = Prefs.autoSend && runCatching { GDrive.pcAutoActive(this) }.getOrDefault(false)
-            if (pcOn) log("電腦版正在自動回覆，手機只擬稿（避免同一則回兩次）")
-            val autoAllowed = Prefs.autoSend && !pcOn && (act != null || a11yReady) && windowOk && !alreadyOnce && dayOk && guardWhy == null
+            val autoAllowed = Prefs.autoSend && !pcDraftOnly && (act != null || a11yReady) && windowOk && !alreadyOnce && dayOk && guardWhy == null
 
             if (autoAllowed) {
                 // E：安全煞車（短時間自動回太多次 → 疑似迴圈，切回擬稿保護 LINE）
@@ -222,7 +234,7 @@ class LineListener : NotificationListenerService() {
                     Prefs.autoSend = false
                     log("⚠️ 短時間自動回太多次，已自動切回擬稿保護 LINE")
                     deliverDraft(this, title, text, ans, act, open)
-                    return@bg
+                    return@run
                 }
                 // 先記住要送的內容：LINE 送出後會把這句更新到通知（回聲），用來確認真的有送到
                 lastSentReply[key] = ans
@@ -291,6 +303,18 @@ class LineListener : NotificationListenerService() {
                 deliverDraft(this, title, text, ans, act, open)
             }
         }
+    }
+
+    /** 等電腦版處理；等待時請系統不要讓 CPU 睡著，不然螢幕關著會等很久。 */
+    private fun waitPc(title: String, text: String, at: Long): GDrive.Pc {
+        if (!GDrive.yieldToPc || !GDrive.signedIn(this)) return GDrive.Pc.NONE
+        val wl = runCatching {
+            getSystemService(android.os.PowerManager::class.java)
+                .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "lineai:waitpc").apply { acquire((GDrive.pcWaitSec + 60) * 1000L) }
+        }.getOrNull()
+        return try { GDrive.waitForPc(this, title, text, at) { (latestAt[title] ?: at) > at } }
+        catch (e: Exception) { log("等電腦版時出錯：${e.message}"); GDrive.Pc.UNKNOWN }
+        finally { runCatching { if (wl?.isHeld == true) wl.release() } }
     }
 
     /** 從通知列找同一個對話、2 分鐘內的 LINE 通知裡的回覆鈕（取最新的）。 */
@@ -475,6 +499,7 @@ class LineListener : NotificationListenerService() {
         private class Handled(val text: String, val msgTime: Long, val at: Long)
         private val lastHandled = ConcurrentHashMap<String, Handled>()
         private const val SAME_MSG_WINDOW_MS = 60_000L  // 沒有訊息時間可比時，60 秒內同一句才當重複
+        private val latestAt = ConcurrentHashMap<String, Long>()  // 每個人最新一則訊息到達的時間
         private val lastReplyAt = ConcurrentHashMap<String, Long>()
         private val lastSentReply = ConcurrentHashMap<String, String>()  // 每個通知最後一次自動送出的內容
         private val lastSentByTitle = ConcurrentHashMap<String, String>()  // 每個對話（名稱）最後一次自動送出的內容
@@ -535,8 +560,7 @@ class LineListener : NotificationListenerService() {
         /** 依設定選擇用懸浮視窗或通知顯示草稿。 */
         fun deliverDraft(ctx: Context, sender: String, incoming: String, draft: String,
                          action: Notification.Action?, openIntent: PendingIntent?) {
-            // 電腦版正在自動回時，手機的擬稿只是備用，不算待回
-            if (!GDrive.pcActiveCached()) FollowUp.add(sender, "AI 擬稿還沒送", incoming)
+            FollowUp.add(sender, "AI 擬稿還沒送", incoming)
             if (Prefs.useOverlay && Overlay.canShow(ctx)) {
                 Overlay.show(ctx, sender, incoming, draft, action, openIntent)
                 log("已擬稿給「$sender」：$draft（看懸浮視窗）")
