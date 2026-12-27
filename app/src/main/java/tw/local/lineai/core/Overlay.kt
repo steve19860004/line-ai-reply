@@ -76,12 +76,14 @@ object Overlay {
                     action != null -> {
                         if (t.isNotEmpty()) LineListener.fireReply(ctx, action, t)
                         LineListener.log("已送出「$sender」：$t")
+                        FollowUp.done(sender)
                     }
                     else -> {
                         LineListener.copyTo(ctx, t)
                         runCatching { openIntent?.send() }
                         android.widget.Toast.makeText(ctx, "已複製回覆，請在 LINE 長按貼上送出", android.widget.Toast.LENGTH_LONG).show()
                         LineListener.log("已複製並開啟 LINE「$sender」")
+                        FollowUp.done(sender)
                     }
                 }
                 remove()
@@ -93,7 +95,7 @@ object Overlay {
                     App.ui { et.setText(r.ifBlank { draft }); et.isEnabled = true }
                 }
             })
-            rowBtns.addView(mkBtn("略過", false) { remove() })
+            rowBtns.addView(mkBtn("略過", false) { if (!test) FollowUp.done(sender); remove() })
             card.addView(rowBtns)
 
             val lp = WindowManager.LayoutParams(

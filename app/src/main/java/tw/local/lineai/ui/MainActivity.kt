@@ -34,6 +34,7 @@ class MainActivity : Activity() {
         super.onResume()
         if (notifAccessOn() && !LineListener.connected) rebindListener()  // 被系統停掉就自動叫回來
         tw.local.lineai.core.KeepAlive.sync(this)
+        tw.local.lineai.core.FollowUp.schedule(this)
         build()
         val G = tw.local.lineai.core.GDrive
         if (G.signedIn(this) && G.autoSync) Thread {
@@ -323,6 +324,25 @@ class MainActivity : Activity() {
         }
 
         // 6. 總開關
+        card("📋 待回追蹤・每日早晨摘要") {
+            val F = tw.local.lineai.core.FollowUp
+            text("AI 沒有自動送出、要你處理的對話（急件、要你親自回、擬稿還沒送）會記在這裡。每天固定時間發一則「還有誰沒回」，沒標已處理的隔天繼續提醒。AI 之後有自動回到、或你按了擬稿的送出／略過，會自動拿掉。", color = sub)
+            switch("每天發待回摘要", F.enabled) { F.enabled = it; build() }
+            if (F.enabled) field("幾點發（0～23 點）", F.hour.toString(), number = true) { F.hour = it.toIntOrNull() ?: 8 }
+            val l = F.items()
+            if (l.isEmpty()) text("目前沒有待回的對話 ✓", color = sub)
+            else {
+                val tf = java.text.SimpleDateFormat("M/d HH:mm", java.util.Locale.TAIWAN)
+                text("還有 ${l.size} 位沒回：")
+                for (x in l.take(20)) {
+                    text("・${x.title}（${x.why}，${tf.format(java.util.Date(x.at))}）\n　${x.text}", color = sub)
+                    button("　✓ ${x.title} 已處理") { F.done(x.title); build() }
+                }
+                button("現在發一次摘要通知") { F.post(this@MainActivity); toast("已發送") }
+                button("全部標為已處理") { F.clearAll(); build() }
+            }
+        }
+
         card("⑥ 總開關") {
             switch("外出／忙碌模式（期間一律回下方固定訊息）", Prefs.awayEnabled) { Prefs.awayEnabled = it; build() }
             if (Prefs.awayEnabled) field("外出訊息（可用 {名字}）", Prefs.awayText, lines = 2) { Prefs.awayText = it }

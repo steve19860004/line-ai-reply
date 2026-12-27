@@ -87,6 +87,7 @@ class KeepAlive : Service() {
                 else if (Shz.ready()) Shz.exec("cmd notification allow_listener ${comp.flattenToString()}")
             }
             if (Prefs.a11yFallback && Prefs.shizukuBoost && Shz.ready() && !LineA11y.isOn()) Shz.ensureA11y(ctx)
+            FollowUp.maybeSummary(ctx)
         }
     }
 }

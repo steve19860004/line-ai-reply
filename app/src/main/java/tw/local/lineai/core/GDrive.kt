@@ -213,6 +213,8 @@ object GDrive {
     @Volatile private var pcCheckedAt = 0L
     @Volatile var pcLastSeen = 0L; private set
     @Volatile private var pcAuto = false
+    /** 只看上次查到的結果，不連網（給擬稿時判斷用）。 */
+    fun pcActiveCached() = yieldToPc && pcAuto && System.currentTimeMillis() - pcLastSeen < 8 * 60_000L
     fun pcAutoActive(ctx: Context): Boolean {
         if (!yieldToPc || !signedIn(ctx)) return false
         val now = System.currentTimeMillis()

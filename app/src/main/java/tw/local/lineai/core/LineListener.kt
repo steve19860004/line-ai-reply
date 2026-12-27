@@ -20,6 +20,7 @@ class LineListener : NotificationListenerService() {
         ensureChannel(this)
         if (Prefs.a11yFallback && Prefs.shizukuBoost) App.bg { Shz.ensureA11y(this) }
         log("通知監聽已連線")
+        FollowUp.schedule(this); App.bg { FollowUp.maybeSummary(this) }
         KeepAlive.sync(this)
     }
     override fun onListenerDisconnected() { connected = false }
@@ -265,6 +266,7 @@ class LineListener : NotificationListenerService() {
                     incDayCount(title)
                     if (Prefs.replyOnce) Prefs.repliedContacts = Prefs.repliedContacts + title
                     log("✓ 已自動回覆「$title」（$via）：$ans")
+                    FollowUp.done(title)
                     // LINE 確認後再清掉這個對話的通知，讓下一句拿到全新的回覆鈕
                     App.bg {
                         try { Thread.sleep(1500) } catch (_: Exception) {}
@@ -429,6 +431,7 @@ class LineListener : NotificationListenerService() {
         if (open != null) b.setContentIntent(open)
         nm.notify(910000 + (sender.hashCode() and 0xffff), b.build())
         log("🙋「$sender」要你親自處理（$why），不自動回$quiet")
+        FollowUp.add(sender, "要你親自回", text)
     }
 
     /** E：最近 60 秒內自動送出的次數。 */
@@ -458,6 +461,7 @@ class LineListener : NotificationListenerService() {
         if (open != null) b.setContentIntent(open)
         nm.notify(900000 + (sender.hashCode() and 0xffff), b.build())
         log("⚠️ 急件提醒：$sender")
+        FollowUp.add(sender, "急件", text)
     }
 
     private fun toast(s: String) = App.ui {
@@ -531,6 +535,8 @@ class LineListener : NotificationListenerService() {
         /** 依設定選擇用懸浮視窗或通知顯示草稿。 */
         fun deliverDraft(ctx: Context, sender: String, incoming: String, draft: String,
                          action: Notification.Action?, openIntent: PendingIntent?) {
+            // 電腦版正在自動回時，手機的擬稿只是備用，不算待回
+            if (!GDrive.pcActiveCached()) FollowUp.add(sender, "AI 擬稿還沒送", incoming)
             if (Prefs.useOverlay && Overlay.canShow(ctx)) {
                 Overlay.show(ctx, sender, incoming, draft, action, openIntent)
                 log("已擬稿給「$sender」：$draft（看懸浮視窗）")
@@ -568,11 +574,11 @@ class LineListener : NotificationListenerService() {
             if (openIntent != null) heldOpen[id] = openIntent
             heldTexts[id] = draft
             val send = PendingIntent.getBroadcast(
-                ctx, id, Intent(ctx, ReplyReceiver::class.java).putExtra("id", id).setAction("send"),
+                ctx, id, Intent(ctx, ReplyReceiver::class.java).putExtra("id", id).putExtra("title", sender).setAction("send"),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val skip = PendingIntent.getBroadcast(
-                ctx, id + 100000, Intent(ctx, ReplyReceiver::class.java).putExtra("id", id).setAction("skip"),
+                ctx, id + 100000, Intent(ctx, ReplyReceiver::class.java).putExtra("id", id).putExtra("title", sender).setAction("skip"),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val sendLabel = if (action != null) "送出" else "複製並開啟 LINE"

@@ -16,8 +16,16 @@ class ReplyReceiver : BroadcastReceiver() {
             android.widget.Toast.makeText(ctx, "「$t」已恢復 AI 自動回覆", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
+        when (intent.action) {
+            "followup_alarm" -> { FollowUp.maybeSummary(ctx); FollowUp.schedule(ctx); return }
+            "followup_done_all" -> {
+                FollowUp.clearAll(); ctx.getSystemService(NotificationManager::class.java).cancel(930001)
+                LineListener.log("📋 待回清單已全部標為已處理"); return
+            }
+        }
         val id = intent.getIntExtra("id", -1)
         if (id < 0) return
+        intent.getStringExtra("title")?.let { FollowUp.done(it) }   // 按了送出或略過 → 不算待回
         val action = LineListener.heldActions.remove(id)
         val open = LineListener.heldOpen.remove(id)
         val text = LineListener.heldTexts.remove(id)
