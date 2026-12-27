@@ -133,11 +133,20 @@ class MainActivity : Activity() {
             field("語氣／人設（給 AI 的指示）", Prefs.persona, lines = 4) { Prefs.persona = it }
             button("套用人設範例（只換口氣）") { pickPersonaTemplate() }
             button("用 AI 幫我產生人設") { generatePersona() }
-            switch("AI 參考前後文（讀這位客人先前訊息，回得更連貫）", Prefs.useContext) { Prefs.useContext = it }
-            button("匯入 LINE 聊天記錄當前後文") { importChat() }
+            switch("📚 擬稿時參考這位聯絡人以前的對話（自動累積，只存手機）", Prefs.useContext) { Prefs.useContext = it }
+            button("匯入 LINE 聊天記錄（可一次選多個）") { importChat() }
+            val (cp, cn) = tw.local.lineai.core.ChatLog.stats(this@MainActivity)
+            if (cp > 0) {
+                text("已記住 $cp 位聯絡人、共 $cn 則訊息。擬稿時只挑相關的幾段；用雲端 AI 時這幾段會送到你選的 AI 服務。", color = sub)
+                button("清除全部對話記錄") {
+                    android.app.AlertDialog.Builder(this@MainActivity).setMessage("要刪除本 App 記住的全部對話嗎？（LINE 裡的對話不受影響）")
+                        .setPositiveButton("刪除") { _, _ -> tw.local.lineai.core.ChatLog.clearAll(this@MainActivity); toast("已清除"); build() }
+                        .setNegativeButton("取消", null).show()
+                }
+            } else text("想讓 AI 看更早的紀錄：LINE 對話右上角 ≡ → 設定 → 傳送聊天記錄 → 存成檔案，再到這裡匯入。", color = sub)
             val imp = tw.local.lineai.core.CtxStore.contacts(this@MainActivity)
             if (imp.isNotEmpty()) {
-                text("已匯入前後文：${imp.joinToString("、")}", color = sub)
+                text("舊版匯入的前後文：${imp.joinToString("、")}", color = sub)
                 button("清除匯入的前後文") { tw.local.lineai.core.CtxStore.clearAll(this@MainActivity); toast("已清除"); build() }
             }
             button("測試 AI（擬一句回覆）") {
@@ -702,7 +711,7 @@ class MainActivity : Activity() {
 
     // 匯入 LINE 匯出的聊天記錄 .txt 當前後文
     private fun importChat() {
-        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain")
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         try { startActivityForResult(i, REQ_IMPORT) } catch (e: Exception) { toast("找不到檔案選擇器") }
     }
 
@@ -723,26 +732,27 @@ class MainActivity : Activity() {
             return
         }
         if (req != REQ_IMPORT || res != RESULT_OK) return
-        val uri = data?.data ?: return
-        val raw = try { contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } } catch (e: Exception) { null }
-        if (raw.isNullOrBlank()) { toast("讀取失敗或檔案是空的"); return }
-        val r = tw.local.lineai.core.LineChatParser.parse(raw)
-        if (r.count == 0) { toast("看起來不是 LINE 聊天記錄格式"); return }
-        val et = EditText(this).apply {
-            setText(r.name)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+        val clip = data?.clipData
+        val uris = if (clip != null) (0 until clip.itemCount).map { clip.getItemAt(it).uri } else listOfNotNull(data?.data)
+        for (uri in uris) {
+            val raw = try { contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } } catch (e: Exception) { null }
+            if (raw.isNullOrBlank()) { toast("讀取失敗或檔案是空的"); continue }
+            val fn = runCatching { contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } }.getOrNull().orEmpty()
+            val r = tw.local.lineai.core.LineChatParser.parse(raw, fn)
+            if (r.count == 0) { toast("「$fn」看起來不是 LINE 聊天記錄"); continue }
+            val et = EditText(this).apply { setText(r.name); setPadding(dp(12), dp(8), dp(12), dp(8)) }
+            android.app.AlertDialog.Builder(this)
+                .setTitle("匯入對話記錄（共 ${r.count} 則）")
+                .setMessage("請確認對象名稱，需與 LINE 聊天室顯示的名稱一致，AI 才對得上。每人最多保留最近 1500 則。")
+                .setView(et)
+                .setPositiveButton("匯入") { _, _ ->
+                    val nm = et.text.toString().trim()
+                    if (nm.isEmpty()) { toast("請填對象名稱"); return@setPositiveButton }
+                    tw.local.lineai.core.ChatLog.import(this, nm, r.lines)
+                    toast("已匯入「$nm」的對話"); build()
+                }
+                .setNegativeButton("取消", null).show()
         }
-        android.app.AlertDialog.Builder(this)
-            .setTitle("匯入前後文（共 ${r.count} 則，取最後 40 則）")
-            .setMessage("請確認對象名稱，需與 LINE 聊天室顯示的名稱一致，AI 才對得上。")
-            .setView(et)
-            .setPositiveButton("匯入") { _, _ ->
-                val nm = et.text.toString().trim()
-                if (nm.isEmpty()) { toast("請填對象名稱"); return@setPositiveButton }
-                tw.local.lineai.core.CtxStore.set(this, nm, r.history)
-                toast("已匯入「$nm」的前後文"); build()
-            }
-            .setNegativeButton("取消", null).show()
     }
 
     // 用 AI 依描述產生人設

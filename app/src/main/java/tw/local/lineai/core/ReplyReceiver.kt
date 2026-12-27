@@ -31,7 +31,7 @@ class ReplyReceiver : BroadcastReceiver() {
         val text = LineListener.heldTexts.remove(id)
         if (intent.action == "send" && text != null) {
             if (action != null) {
-                LineListener.fireReply(ctx, action, text)
+                if (LineListener.fireReply(ctx, action, text)) intent.getStringExtra("title")?.let { ChatLog.add(ctx, it, true, text) }
             } else {
                 // 沒有回覆鈕：複製草稿並開啟該 LINE 對話，讓使用者貼上送出
                 LineListener.copyTo(ctx, text)

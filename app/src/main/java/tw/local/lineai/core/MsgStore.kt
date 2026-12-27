@@ -15,19 +15,21 @@ object MsgStore {
 
     data class Item(val time: Long, val sender: String, val text: String, val tag: String = "")
 
-    fun add(ctx: Context, sender: String, text: String) {
+    /** 回傳 true＝真的是新的一則（不是重複通知）。 */
+    fun add(ctx: Context, sender: String, text: String): Boolean {
         val arr = try { JSONArray(sp(ctx).getString("list", "[]")) } catch (_: Exception) { JSONArray() }
         // 去重：若最新一筆與這筆同人同內容（LINE 常對同一訊息發兩則通知），略過
         if (arr.length() > 0) {
             val f = arr.getJSONObject(0)
             if (f.optString("s") == sender && f.optString("m") == text &&
-                System.currentTimeMillis() - f.optLong("t") < 60_000L) return  // 60 秒內才算重複，之後再傳同一句照存
+                System.currentTimeMillis() - f.optLong("t") < 60_000L) return false  // 60 秒內才算重複，之後再傳同一句照存
         }
         val out = JSONArray()
         out.put(JSONObject().put("t", System.currentTimeMillis()).put("s", sender).put("m", text))
         var i = 0
         while (i < arr.length() && out.length() < MAX) { out.put(arr.getJSONObject(i)); i++ }
         sp(ctx).edit().putString("list", out.toString()).apply()
+        return true
     }
 
     /** 畫面補抓用：最近 200 則裡已經有同一人同一句就不存（通知備份過的也算）。 */

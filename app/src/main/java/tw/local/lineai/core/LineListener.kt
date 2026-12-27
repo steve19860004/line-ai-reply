@@ -45,7 +45,8 @@ class LineListener : NotificationListenerService() {
         val msgTime = latest?.second ?: 0L  // LINE 訊息本身的時間（同一則訊息不會變）
 
         // A：訊息備份／收回救回（常駐，不受總開關影響）
-        if (!title.isNullOrBlank() && text.isNotBlank()) MsgStore.add(this, title, text)
+        if (!title.isNullOrBlank() && text.isNotBlank() && MsgStore.add(this, title, text) &&
+            lastSentByTitle[title] != text && !ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)) ChatLog.add(this, title, false, text)
 
         // 以下為「自動回覆」邏輯，需要總開關
         if (!Prefs.enabled) return
@@ -197,7 +198,7 @@ class LineListener : NotificationListenerService() {
                             if (kw != null) { log("過濾判斷不用回，但有關鍵字 →「$kw」") }
                             else { log("「$title」判斷不需回覆，略過（未送 AI）"); return@job }
                         }
-                        val ai = if (v.skip && kw != null) kw else Ai.reply(text, title, buildHistory(this, title)).getOrElse { log("AI 失敗：${it.message}"); return@job }
+                        val ai = if (v.skip && kw != null) kw else Ai.reply(text, title, buildHistory(this, title, text)).getOrElse { log("AI 失敗：${it.message}"); return@job }
                         if (ai.isBlank()) {
                             if (kw != null) kw else { log("「$title」AI 判斷不回(空回覆)"); return@job }
                         } else { if (!(v.skip && kw != null)) fromAi = true; ai }
@@ -278,6 +279,7 @@ class LineListener : NotificationListenerService() {
                     incDayCount(title)
                     if (Prefs.replyOnce) Prefs.repliedContacts = Prefs.repliedContacts + title
                     log("✓ 已自動回覆「$title」（$via）：$ans")
+                    ChatLog.add(this, title, true, ans)
                     FollowUp.done(title)
                     // LINE 確認後再清掉這個對話的通知，讓下一句拿到全新的回覆鈕
                     App.bg {
@@ -387,16 +389,13 @@ class LineListener : NotificationListenerService() {
     }
 
     /** 前後文：優先用匯入的 LINE 聊天記錄，再補上通知欄抓到的近期訊息。 */
-    private fun buildHistory(ctx: android.content.Context, sender: String): String {
+    /** 這位聯絡人以前的對話：最近幾則＋跟這次問題有關的更早片段。 */
+    private fun buildHistory(ctx: android.content.Context, sender: String, text: String): String {
         if (!Prefs.useContext) return ""
-        val imported = CtxStore.get(ctx, sender)
-        val prev = MsgStore.bySender(ctx, sender, 6).drop(1).take(5)  // 新到舊、去掉目前這則
-        val live = if (prev.isEmpty()) "" else prev.reversed().joinToString("\n") { "- ${it.text}" }
-        return when {
-            imported.isNotBlank() && live.isNotBlank() -> "$imported\n$live"
-            imported.isNotBlank() -> imported
-            else -> live
-        }
+        val budget = if (Prefs.aiMode.startsWith("local")) 900 else 3000
+        val old = CtxStore.get(ctx, sender)   // 舊版匯入的前後文
+        val h = ChatLog.pick(ctx, sender, text, budget)
+        return listOf(old.takeLast((budget - h.length).coerceAtLeast(0)), h).filter { it.isNotBlank() }.joinToString("\n")
     }
 
     /** 急件關鍵字比對。 */
