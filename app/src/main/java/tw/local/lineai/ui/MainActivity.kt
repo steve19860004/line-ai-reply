@@ -266,11 +266,15 @@ class MainActivity : Activity() {
                     if (tw.local.lineai.core.Shz.running() && !ok) button("授權 Shizuku 給本 App", primary = true) {
                         tw.local.lineai.core.Shz.requestPermission(); toast("請在跳出的視窗按「允許」")
                     }
+                    if (!ok) {
+                        text("※ 建議用 Shizuku-Next（Shizuku 的強化分支，相容本 App，可開機自動啟動）。Android 17 用官方版 Shizuku，可能會授權不了、授權清單空白。\n※ 它與官方版簽章不同，已裝官方版要先解除安裝，裝好後各 App 要重新授權。", color = sub)
+                        button("下載 Shizuku-Next") { openUrl("https://github.com/rushiranpise/Shizuku-Next/releases") }
+                    }
                     if (ok && !tw.local.lineai.core.LineA11y.isOn()) button("用 Shizuku 一鍵打開無障礙") {
                         App.bg { val r = tw.local.lineai.core.Shz.ensureA11y(this@MainActivity)
                             App.ui { toast(if (r) "已打開無障礙" else "打開失敗，請手動到無障礙設定開"); build() } }
                     }
-                    text("※ 需要的時候會自動叫醒螢幕、解開「滑動解鎖」，送完再關螢幕。有設密碼／圖形／指紋鎖的手機無法自動解鎖（Android 安全設計），鎖著時會改跳通知請你手動送。\n※ vivo／小米重開機後 Shizuku 要重新啟動一次。", color = sub)
+                    text("※ 需要的時候會自動叫醒螢幕、解開「滑動解鎖」，送完再關螢幕。有設密碼／圖形／指紋鎖的手機無法自動解鎖（Android 安全設計），鎖著時會改跳通知請你手動送。\n※ 重開機後 Shizuku 要重新啟動；用 Shizuku-Next 並開「開機自動啟動」就不用每次手動開。", color = sub)
                 }
             }
             switch("也自動回群組", Prefs.replyGroups) { Prefs.replyGroups = it }

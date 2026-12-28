@@ -34,8 +34,8 @@ object Shz {
     fun status(ctx: Context): String = when {
         granted() -> "已就緒 ✓"
         running() -> "Shizuku 已啟動，但還沒授權給本 App"
-        installed(ctx) -> "Shizuku 已安裝，但還沒啟動（重開機後要重新啟動）"
-        else -> "沒有安裝 Shizuku"
+        installed(ctx) -> "Shizuku 已安裝，但還沒啟動（用 Shizuku-Next 可開機自動啟動）"
+        else -> "沒有安裝 Shizuku（建議裝 Shizuku-Next）"
     }
 
     fun requestPermission() = runCatching { Shizuku.requestPermission(REQ) }
