@@ -1,0 +1,21 @@
+PASS 測試版可直接蓋過正式版（同簽章） | 1.18.0 -> 1.18.1-test1 Performing Streamed Install
+Success
+PASS 覆蓋後設定有保留 | false->true->true
+PASS 沒裝 Shizuku：有說明
+PASS 沒裝 Shizuku：有下載按鈕
+PASS 沒裝 Shizuku：狀態文字 | ['Shizuku 加強模式（螢幕關著也能補送、無障礙被關自動打開）', 'Shizuku：沒有安裝 Shizuku（建議裝 Shizuku-Next）', '※ 建議用 Shizuku-Next（Shizuku 的強化分支，相容本 App，可開機自動啟動）。Android 17 用官方版 Shizuku，可能會授權不了、授權清單空白。\n※ 它與官方版簽章不同，已裝官方版要先解除安裝，裝好後各 App 要重新授權。', '下載 Shizuku-Next']
+PASS 下載按鈕會打開 GitHub 網頁 | ['https://github.com/...', 'https://github.com/...']
+PASS Shizuku-Next 安裝 | Performing Streamed Install
+Success
+PASS Shizuku-Next 服務啟動 | ta/app/~~KSRjUsvnqbLKYMdIiJJR8g==/moe.shizuku.privileged.api-LTVNLQdL4zQsP886JCX_aw==/base.apk
+info: starting server...
+info: shizuku_server pid is 7499
+info: the server is still running 3000 ms after it was started
+info: shizuku_starter exit with 0
+
+PASS 已啟動未授權：有說明和授權鈕
+PASS 授權後：狀態變成已就緒 | ['Shizuku 加強模式（螢幕關著也能補送、無障礙被關自動打開）', 'Shizuku：已就緒 ✓', '用 Shizuku 一鍵打開無障礙', '※ 需要的時候會自動叫醒螢幕、解開「滑動解鎖」，送完再關螢幕。有設密碼／圖形／指紋鎖的手機無法自動解鎖（Android 安全設計），鎖著時會改跳通知請你手動送。\n※ 重開機後 Shizuku 要重新啟動；用 Shizuku-Next 並開「開機自動啟動」就不用每次手動開。']
+PASS 授權後：提示消失
+PASS 服務停掉後：提示再出現
+PASS 重新啟動後：不用再授權就恢復
+PASS 全程沒有當掉
