@@ -22,7 +22,7 @@ object Ai {
 
     fun reply(incoming: String, sender: String, history: String = ""): Result<String> {
         val known = runCatching { Partners.customerContext(App.app, sender) }.getOrDefault("")
-        val sys = Prefs.persona + "\n（對方暱稱：$sender）" + MUST_REPLY +
+        val sys = Prefs.persona + "\n（對方暱稱：$sender）" + MUST_REPLY + Agreement.RULE +
             (if (known.isNotBlank()) "\n\n（以下是你在其他工具裡對這位客人的紀錄，可以自然用上，例如稱呼、他的設備或上次服務；" +
                 "不要整段念出來、不要提到資料從哪裡來、不要編造紀錄裡沒有的事）\n$known" else "")
         val user = if (history.isNotBlank())
@@ -39,13 +39,13 @@ object Ai {
                 else -> callGemini(sys, user, key)
             }
             lastEngine = "雲端"
-            clean(t)
+            Agreement.strip(clean(t))
         }
         fun local(): Result<String> = runCatching {
             require(localReady) { "本機模型尚未下載" }
             val t = LocalLlm.generate(ctx, sys + LOCAL_HINT, user, 200)
             lastEngine = "本機"
-            clean(t)
+            Agreement.strip(clean(t))
         }
 
         val r = when (Prefs.aiMode) {

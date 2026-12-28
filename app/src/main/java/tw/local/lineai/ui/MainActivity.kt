@@ -245,9 +245,9 @@ class MainActivity : Activity() {
                 }
                 text("訊息裡有這些字，AI 就不碰，直接跳「🙋 請親自回覆」通知給你（外出模式也一樣）。有下載本機模型時，本機模型也會幫忙認出抱怨、議價這類訊息。", color = sub)
             }
-            switch("🛡️ AI 回覆安全檢查（提到金額、匯款、連結、保證、打折的回覆改成擬稿）", Prefs.replyGuard) { Prefs.replyGuard = it; build() }
+            switch("🛡️ AI 回覆安全檢查（提到金額、匯款、連結、保證、打折、沒確認的時間 → 改成擬稿）", Prefs.replyGuard) { Prefs.replyGuard = it; build() }
             if (Prefs.replyGuard)
-                text("開著「全自動送出」時才有作用：AI 寫的回覆只要提到價錢、匯款帳號、連結，或答應保證、打折、退款，就不會自動送，改成擬稿給你看過再送，避免 AI 亂報價、亂承諾。你自己設定的關鍵字回覆不受影響。\n※ 如果你用「報價口氣」人設，帶價錢的回覆都會改成擬稿，這是正常的。", color = sub)
+                text("開著「全自動送出」時才有作用：AI 寫的回覆只要提到價錢、匯款帳號、連結，或答應保證、打折、退款，就不會自動送，改成擬稿給你看過再送，避免 AI 亂報價、亂承諾。時間或價格要對方明確答應過（例如「可以」「好」）才算已確認，只是問過的不會自動送。你自己設定的關鍵字回覆不受影響。\n※ 如果你用「報價口氣」人設，帶價錢的回覆都會改成擬稿，這是正常的。", color = sub)
             switch("無障礙備援（通知回覆沒送成功時，自動開 LINE 對話打字送出）", Prefs.a11yFallback) { Prefs.a11yFallback = it; build() }
             if (Prefs.a11yFallback) {
                 val on = tw.local.lineai.core.LineA11y.isOn()

@@ -224,7 +224,7 @@ class LineListener : NotificationListenerService() {
             // 安全檢查（寫死在程式裡）：有疑慮的 AI 回覆，就算全自動也改擬稿給你看
             val guardWhy: String? = when {
                 !Prefs.autoSend -> null
-                fromAi && Prefs.replyGuard -> ReplyGuard.check(ans)
+                fromAi && Prefs.replyGuard -> ReplyGuard.check(ans) ?: Agreement.check(ans, ChatLog.load(this, title), Prefs.persona)
                 else -> null
             } ?: if (Prefs.autoSend && Prefs.loopGuard) when {
                 fromAi && ans == lastSentByTitle[title] -> "AI 回得跟上一句一模一樣，疑似卡住"

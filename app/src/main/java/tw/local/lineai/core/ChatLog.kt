@@ -86,7 +86,7 @@ object ChatLog {
             if (prev >= 0 && i != prev + 1) sb.append("…\n")
             val l = all[i]
             if (l.date.isNotEmpty()) sb.append("[${l.date}] ")
-            sb.append(if (l.me) "我" else name).append("：").append(if (l.text.length > 120) l.text.take(120) + "…" else l.text).append('\n')
+            sb.append(if (l.me) "我" else name).append("：").append(if (l.text.length > 120) l.text.take(120) + "…" else l.text).append(Agreement.status(all, i).tag).append('\n')
             prev = i
         }
         return sb.toString().trimEnd()
