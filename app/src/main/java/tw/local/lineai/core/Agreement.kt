@@ -55,7 +55,7 @@ object Agreement {
             val r = all[k].text
             if (rCancel.containsMatchIn(r) || rRefuse.containsMatchIn(r)) return Status.PROPOSED
             if (yes(r)) {
-                if (tokens(r).any { x -> x[0] in "DTP" && x !in mine && mine.any { it[0] == x[0] } }) return Status.PROPOSED   // 答應的是別的時間
+                if (tokens(r).any { x -> x[0] in "DCTP" && x !in mine && mine.any { it[0] == x[0] } }) return Status.PROPOSED   // 答應的是別的時間
                 if (yesAt < 0) yesAt = k
             }
             k++
