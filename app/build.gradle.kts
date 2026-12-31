@@ -41,6 +41,7 @@ android {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     // 本機 AI：LiteRT-LM（跑 Gemma 4 E2B）
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.1")
     // Shizuku 加強模式（選用）
