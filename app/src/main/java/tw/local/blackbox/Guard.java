@@ -43,7 +43,7 @@ import java.util.Map;
  * - 系統一直把無障礙關掉時（2 分鐘內 4 次）先停 9 分鐘並寫進黑盒子，不跟系統硬拚。
  * - 使用者把開關關掉後，自己不會再恢復，其他 App 也不會再叫醒它。
  *
- * 所有 App 共用同一份，要改請一起改。版本：2
+ * 所有 App 共用同一份，要改請一起改。版本：3（加上鬧鐘沒響時的備用檢查）
  * 即時偵測、連續失敗先暫停、恢復後複查、從多工畫面隱藏，參考了 GVoice Air（Apache-2.0）的做法，程式是自己寫的。
  */
 public final class Guard {
@@ -181,16 +181,36 @@ public final class Guard {
             final PendingResult r = goAsync();
             BlackBox.post(() -> {
                 try {
-                    if (!enabled(c)) return;
-                    BlackBox.sp(c).edit().putLong("tick", System.currentTimeMillis()).apply();
-                    schedule(c);      // 先排好下一次，後面就算出錯也不會斷掉
-                    Runnable b = beforeCheck;
-                    if (b != null) try { b.run(); } catch (Throwable ignored) { }
-                    heal(c, true);
-                    family(c, false);
+                    check(c);
                 } finally { r.finish(); }
             });
         }
+    }
+
+    /** 定時檢查的內容。鬧鐘和 App 自己的備用計時都走這裡。 */
+    private static void check(Context c) {
+        if (!enabled(c)) return;
+        BlackBox.sp(c).edit().putLong("tick", System.currentTimeMillis()).apply();
+        // 先排好下一次，後面就算出錯也不會斷掉；排不進去要留紀錄，不然查不到原因
+        try { schedule(c); } catch (Throwable t) { BlackBox.note(c, "定時檢查排不進去：" + t); }
+        Runnable b = beforeCheck;
+        if (b != null) try { b.run(); } catch (Throwable ignored) { }
+        heal(c, true);
+        family(c, false);
+    }
+
+    /** iQOO 15 實測：鬧鐘響過一次就沒有下一次。App 活著時自己每 5 分鐘看一次，鬧鐘太久沒響就補做並重新排。 */
+    private static void backup(Context c) {
+        main.postDelayed(() -> {
+            BlackBox.post(() -> {
+                if (!enabled(c)) return;
+                long now = System.currentTimeMillis(), last = BlackBox.sp(c).getLong("tick", 0);
+                if (last <= now && now - last < 2 * EVERY) return;
+                if (last > 0) BlackBox.note(c, "定時檢查超過 20 分鐘沒動，已補做並重新排程");
+                check(c);
+            });
+            backup(c);
+        }, 5 * 60_000L);
     }
 
     // ───────────────────────── 即時偵測 ─────────────────────────
@@ -204,6 +224,7 @@ public final class Guard {
         if (watching) return;
         watching = true;
         main = new Handler(Looper.getMainLooper());
+        backup(c);
         try {
             c.getContentResolver().registerContentObserver(Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES), false, new ContentObserver(main) {
                 @Override public void onChange(boolean self) { soon(c); }
