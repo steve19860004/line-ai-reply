@@ -20,6 +20,8 @@ class App : Application() {
             }
             prev?.uncaughtException(t, e)
         }
+        // 不管是開機、鬧鐘還是別的 App 把這裡叫起來，都順便把常駐保護開回來
+        tw.local.lineai.core.KeepAlive.sync(this)
     }
     companion object {
         lateinit var app: App; private set

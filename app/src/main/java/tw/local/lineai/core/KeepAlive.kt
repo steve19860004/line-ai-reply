@@ -80,10 +80,17 @@ class KeepAlive : Service() {
             return flat.split(':').any { it.contains(ctx.packageName) }
         }
 
+        private var missed = 0
+
         fun check(ctx: Context) {
+            if (LineListener.connected) missed = 0
             val comp = ComponentName(ctx, LineListener::class.java)
             if (!LineListener.connected) {
-                if (listenerAllowed(ctx)) runCatching { NotificationListenerService.requestRebind(comp) }
+                if (listenerAllowed(ctx)) {
+                    runCatching { NotificationListenerService.requestRebind(comp) }
+                    // requestRebind 對「系統以為還連著」的情況沒用；連續兩次檢查都沒連上，就把元件關掉再開
+                    if (++missed >= 2) runCatching { tw.local.blackbox.Guard.rebindListener(ctx, LineListener::class.java) }
+                }
                 else if (Shz.ready()) Shz.exec("cmd notification allow_listener ${comp.flattenToString()}")
             }
             if (Prefs.a11yFallback && Prefs.shizukuBoost && Shz.ready() && !LineA11y.isOn()) Shz.ensureA11y(ctx)
